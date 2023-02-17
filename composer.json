@@ -1,0 +1,28 @@
+{
+	"name": "southcoastweb/scw-meilisearch",
+	"description": "Wordpress integration for meilisearch",
+	"license": "proprietary",
+	"type": "wordpress-plugin",
+	"authors": [
+		{
+			"name": "Craig Riley",
+			"email": "c.riley@dsmdesign.co.uk",
+			"homepage": "https://craigriley.uk"
+		}
+	],
+	"require": {
+		"meilisearch/meilisearch-php": "^1.0",
+		"guzzlehttp/guzzle": "^7.5",
+		"http-interop/http-factory-guzzle": "^1.0"
+	},
+	"config": {
+		"allow-plugins": {
+			"php-http/discovery": true
+		}
+	},
+	"autoload": {
+		"psr-4": {
+			"ScwMeilisearch\\": "src/"
+		}
+	}
+}
