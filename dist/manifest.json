@@ -1,0 +1,14 @@
+{
+  "resources/js/main.css": {
+    "file": "assets/main-3af12574.css",
+    "src": "resources/js/main.css"
+  },
+  "resources/js/main.js": {
+    "css": [
+      "assets/main-3af12574.css"
+    ],
+    "file": "assets/main-e2a0f868.js",
+    "isEntry": true,
+    "src": "resources/js/main.js"
+  }
+}
