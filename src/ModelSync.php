@@ -18,7 +18,10 @@ class ModelSync
 
     public static function setupHooks()
     {
-        self::$indexAll = in_array('all', get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types'));
+        $indexable = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types');
+        if (empty($indexable)) return;
+
+        self::$indexAll = in_array('all', $indexable);
         add_action('save_post', [__CLASS__, 'save']);
         add_action('untrash_post', [__CLASS__, 'save']);
         add_action('publish_future_post', [__CLASS__, 'save']);

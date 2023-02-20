@@ -12,6 +12,7 @@ class OptionsPatch extends BaseRestController
     protected $path = 'options';
     protected $methods = 'PATCH';
     protected $rules = [
+        'host'     => ['string'],
         'admin_key' => ['string'],
         'site_key' => ['string'],
         'indexable_types' => ['array'],

@@ -14,8 +14,11 @@ class Meilisearch
 
     private function __construct()
     {
+        $baseUrl = $this->getClientUrl();
+        if (empty($baseUrl)) return;
+
         $this->client = new Client([
-            'base_uri' => $this->getClientUrl(),
+            'base_uri' => $baseUrl,
             'timeout' => 3.0
         ]);
     }
@@ -59,7 +62,8 @@ class Meilisearch
 
     private function getClientUrl()
     {
-        return "https://" . get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'host');
+        $host = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'host');
+        return !empty($host) ? "https://" . $host : null;
     }
 
     private function getAdminKey()
