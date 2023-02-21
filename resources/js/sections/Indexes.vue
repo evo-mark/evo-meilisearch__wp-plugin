@@ -137,7 +137,9 @@ import { isEqual } from "lodash-es";
 import { mediumDateTime } from "helpers";
 import { mdiFileDocument, mdiRefresh } from "@mdi/js";
 import IndexDocuments from "./Documents.vue";
+import { useAppStore } from "stores";
 
+const app = useAppStore();
 const api = useApi();
 const emit = defineEmits(["cleanProps"]);
 const props = defineProps({
@@ -160,13 +162,29 @@ const formattedTypes = computed(() => {
 		value: key,
 	}));
 });
-api.get("post-types").then((res) => {
-	postTypes.value = res.data.data;
-	postTypes.value["all"] = "All";
-});
-api.get("indexes").then((res) => {
-	indexes.value = res.data.data?.indexes || [];
-});
+api.get("post-types")
+	.then((res) => {
+		postTypes.value = res.data.data;
+		postTypes.value["all"] = "All";
+	})
+	.catch((err) => {
+		console.log(err);
+		const message = err.response.data?.data?.message;
+		if (message) app.addMessage("error", message);
+	});
+
+const fetchIndexes = () => {
+	return api
+		.get("indexes")
+		.then((res) => {
+			indexes.value = res.data.data?.indexes || [];
+		})
+		.catch((err) => {
+			const message = err.response.data?.data?.message;
+			if (message) app.addMessage("error", message);
+		});
+};
+fetchIndexes();
 
 /* *********************************************
  * Table
@@ -224,6 +242,7 @@ const rebuildIndexes = () => {
 	api.put("indexes")
 		.then(() => {
 			emit("cleanProps");
+			return fetchIndexes();
 		})
 		.finally(() => {
 			showConfirmRebuild.value = false;

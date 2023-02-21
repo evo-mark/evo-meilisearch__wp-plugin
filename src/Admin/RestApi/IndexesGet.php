@@ -29,6 +29,10 @@ class IndexesGet extends BaseRestController
         $mei = Meilisearch::getInstance();
         $response = $mei->get('/indexes');
 
+        if ($response->status === 'failed') {
+            wp_send_json_error($response->payload, $response->responseCode);
+        }
+
         wp_send_json_success([
             'status'     => 'success',
             'indexes'     => $this->filterResultsByPrefix($response)

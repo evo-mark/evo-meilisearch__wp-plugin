@@ -3,8 +3,10 @@
 namespace ScwMeilisearch;
 
 use Env\Env;
+use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client;
 use ScwMeilisearch\Traits\Singleton;
+use GuzzleHttp\Exception\ClientException;
 
 class Meilisearch
 {
@@ -26,10 +28,22 @@ class Meilisearch
     private function request($method, $path, $data = [])
     {
         $data['headers'] = $this->getHeaders();
-        $response = $this->client->request($method, $path, $data);
-        $body = $response->getBody();
 
-        return json_decode($body->getContents());
+        try {
+            $response = $this->client->request($method, $path, $data);
+            $body = $response->getBody();
+            return json_decode($body->getContents());
+        } catch (ClientException $e) {
+            $response = $e->getResponse();
+            $status = $response->getStatusCode();
+            $message = Message::parseMessage(Message::toString($response));
+            $json = json_decode($message['body']);
+            if ($status < 500) {
+                return new MeilisearchError('failed', $json, $status);
+            } else {
+                return new MeilisearchError('failed', ['message' => 'Server error'], $status);
+            }
+        }
     }
 
     public function get($path, array $query = [])
