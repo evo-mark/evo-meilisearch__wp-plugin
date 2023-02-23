@@ -33,10 +33,13 @@ class ModelSync
 
     public static function updateModel(int $postId)
     {
+        $indexable = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types');
+
         $post = get_post($postId);
         $postType = $post->post_type;
         $status = $post->post_status;
         if ($status !== 'publish') return;
+        if (in_array($postType, $indexable) === false) return;
 
         $indexes = [self::getIndex($postType)];
         if (self::$indexAll === true) $indexes[] = self::getIndex('all');

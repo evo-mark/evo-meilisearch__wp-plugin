@@ -14,7 +14,10 @@ class SettingsPage
         add_action('rest_api_init', [__CLASS__, 'registerSettings']);
         add_action('admin_menu', [__CLASS__, 'register']);
         add_filter('print_styles_array', function ($arr) {
-            return array_filter($arr, fn ($style) => in_array($style, ['forms']) === false);
+            if (!is_admin()) return $arr;
+            $screen = get_current_screen();
+            if ($screen->base !== "settings_page_scw-meilisearch") return $arr;
+            else return array_filter($arr, fn ($style) => in_array($style, ['forms']) === false);
         });
         self::resources();
     }

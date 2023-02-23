@@ -93,11 +93,13 @@
 								@click="showIndexDocuments(item.raw)"
 							/>
 							<v-btn
+								class="mr-4"
 								:icon="mdiRefresh"
 								size="x-small"
 								:disabled="isWordpressIndex(item.raw.uid) === false"
 								@click="confirmSyncIndex(item.raw)"
 							/>
+							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="deleteIndex(item.raw)" />
 						</template>
 						<template #no-data>
 							<td :colspan="indexHeaders.length" class="text-center py-8 opacity-60">
@@ -135,7 +137,7 @@ import { ref, computed, watch } from "vue";
 import { VDataTable } from "vuetify/labs/VDataTable";
 import { isEqual } from "lodash-es";
 import { mediumDateTime } from "helpers";
-import { mdiFileDocument, mdiRefresh } from "@mdi/js";
+import { mdiFileDocument, mdiRefresh, mdiDelete } from "@mdi/js";
 import IndexDocuments from "./Documents.vue";
 import { useAppStore } from "stores";
 
@@ -276,5 +278,14 @@ let indexDocumentsModal = ref(false);
 const showIndexDocuments = (item) => {
 	selectedIndex.value = item;
 	indexDocumentsModal.value = true;
+};
+
+/* *********************************************
+ * Delete Index
+ * ******************************************* */
+const deleteIndex = (item) => {
+	api.delete("indexes/" + item.uid).then(() => {
+		return fetchIndexes();
+	});
 };
 </script>
