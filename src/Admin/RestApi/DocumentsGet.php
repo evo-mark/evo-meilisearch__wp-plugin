@@ -2,10 +2,8 @@
 
 namespace ScwMeilisearch\Admin\RestApi;
 
-use GuzzleHttp\Client as GuzzleHttpClient;
 use WP_REST_Request;
 use ScwMeilisearch\Meilisearch;
-use Meilisearch\Contracts\IndexesQuery;
 use ScwWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;

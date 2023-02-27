@@ -26,7 +26,7 @@ define('SCW_MEILISEARCH_OPTION_PREFIX', 'scw_mei_');
 
 $connection = Meilisearch::getInstance();
 SettingsPage::run();
-RestApi::init([
+$rest = new RestApi([
     'namespace' => 'ScwMeilisearch\\Admin\\RestApi\\',
     'version' => 1,
     'directory' => __DIR__ . '/src/Admin/RestApi',
