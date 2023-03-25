@@ -86,6 +86,7 @@
 							{{ mediumDateTime(item.raw.updatedAt) }}
 						</template>
 						<template #item.actions="{ item }">
+							<v-btn size="x-small" class="mr-4" :icon="mdiCog" @click="showIndexSettings(item.raw)" />
 							<v-btn
 								size="x-small"
 								class="mr-4"
@@ -128,6 +129,38 @@
 				</template>
 			</v-card>
 		</v-dialog>
+		<v-dialog v-model="indexSettingsModal" width="1000px">
+			<v-card>
+				<v-toolbar>
+					<v-toolbar-title>Index settings for {{ selectedIndex.uid }}</v-toolbar-title>
+				</v-toolbar>
+
+				<v-card-item>
+					<Setting title="Filterable Attributes">
+						<template #help>
+							<p>
+								Filters have several use-cases, such as refining search results and creating faceted
+								search interfaces. You must make an attribute of your document filterable before it will
+								be available for filtering in your searches.
+							</p>
+						</template>
+						<v-select
+							:items="selectedIndexAttributes"
+							v-model="selectedIndexSettings.filterableAttributes"
+							label="Filterable Attributes"
+							density="compact"
+							multiple
+						/>
+					</Setting>
+				</v-card-item>
+				<template #actions>
+					<div class="flex w-full justify-between">
+						<v-btn text @click="indexSettingsModal = false">Cancel</v-btn>
+						<v-btn color="primary" @click="updateIndexSettings">Save Changes</v-btn>
+					</div>
+				</template>
+			</v-card>
+		</v-dialog>
 	</v-card>
 </template>
 
@@ -137,9 +170,10 @@ import { ref, computed, watch } from "vue";
 import { VDataTable } from "vuetify/labs/VDataTable";
 import { isEqual } from "lodash-es";
 import { mediumDateTime } from "helpers";
-import { mdiFileDocument, mdiRefresh, mdiDelete } from "@mdi/js";
+import { mdiFileDocument, mdiRefresh, mdiDelete, mdiCog } from "@mdi/js";
 import IndexDocuments from "./Documents.vue";
 import { useAppStore } from "stores";
+import Setting from "components/Setting.vue";
 
 const app = useAppStore();
 const api = useApi();
@@ -157,6 +191,7 @@ const props = defineProps({
 
 let postTypes = ref({});
 let indexes = ref({});
+let categories = ref(window.$meilisearch.categories);
 
 const formattedTypes = computed(() => {
 	return Object.entries(postTypes.value).map(([key, label]) => ({
@@ -278,6 +313,42 @@ let indexDocumentsModal = ref(false);
 const showIndexDocuments = (item) => {
 	selectedIndex.value = item;
 	indexDocumentsModal.value = true;
+};
+
+/* *********************************************
+ * Settings
+ * ******************************************* */
+let indexSettingsModal = ref(false);
+let selectedIndexSettings = ref([]);
+let selectedIndexDocuments = ref([]);
+let selectedIndexAttributes = computed(() => {
+	const first = selectedIndexDocuments.value[0];
+	if (!first) return [];
+	else return Object.keys(first).filter((k) => ["id"].includes(k) === false);
+});
+const showIndexSettings = (item) => {
+	api.get("index/settings/" + item.uid).then((res) => {
+		selectedIndexSettings.value = res.data.data.settings;
+	});
+	api.get("indexes/" + item.uid + "/documents", {
+		params: {
+			limit: 1,
+		},
+	}).then((res) => {
+		selectedIndexDocuments.value = res.data.data.documents.results;
+	});
+
+	selectedIndex.value = item;
+	indexSettingsModal.value = true;
+};
+
+const updateIndexSettings = () => {
+	api.patch("index/settings", {
+		index: selectedIndex.value.uid,
+		settings: selectedIndexSettings.value,
+	}).then(() => {
+		app.addMessage("success", `Settings for ${selectedIndex.value.uid} were successfully updated`);
+	});
 };
 
 /* *********************************************

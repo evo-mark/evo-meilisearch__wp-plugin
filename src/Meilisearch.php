@@ -60,6 +60,13 @@ class Meilisearch
         ]);
     }
 
+    public function patch($path, array $json = [])
+    {
+        return $this->request("PATCH", $path, [
+            'json' => $json
+        ]);
+    }
+
     public function delete($path)
     {
         return $this->request("DELETE", $path);

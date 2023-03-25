@@ -71,9 +71,16 @@ class SettingsPage
                 ]
             );
 
+            $categories = get_terms([
+                'taxonomy' => 'category'
+            ]);
+
+            $categories = array_map(fn ($cat) => $cat->name, $categories);
+
             wp_localize_script('scw-meilisearch-settings', '$meilisearch', [
                 'restUrl' => rest_url('scw-meilisearch/v1'),
-                'restNonce'  => wp_create_nonce('wp_rest')
+                'restNonce'  => wp_create_nonce('wp_rest'),
+                'categories' => array_values($categories)
             ]);
         });
     }
