@@ -2,11 +2,6 @@
 
 namespace ScwMeilisearch;
 
-use Env\Env;
-use GuzzleHttp\Client;
-use ScwMeilisearch\PostResource;
-use ScwMeilisearch\Traits\Singleton;
-
 class MeilisearchError
 {
     public $status;

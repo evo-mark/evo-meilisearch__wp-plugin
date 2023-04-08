@@ -2,7 +2,6 @@
 
 namespace ScwMeilisearch;
 
-use Env\Env;
 use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client;
 use ScwMeilisearch\Traits\Singleton;

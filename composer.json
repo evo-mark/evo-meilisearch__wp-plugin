@@ -15,21 +15,16 @@
 		"guzzlehttp/guzzle": "^7.5",
 		"http-interop/http-factory-guzzle": "^1.0",
 		"oscarotero/env": "^2.1",
-		"kucrut/vite-for-wp": "^0.5.2"
+		"southcoastweb/vite-for-wp": "^0.6.0"
 	},
 	"config": {
 		"allow-plugins": {
-			"php-http/discovery": true,
-			"cweagans/composer-patches": true
+			"php-http/discovery": true
 		}
 	},
 	"autoload": {
 		"psr-4": {
 			"ScwMeilisearch\\": "src/"
 		}
-	},
-	"require-dev": {
-		"cweagans/composer-patches": "^1.7",
-		"symplify/vendor-patches": "^11.2"
 	}
 }

@@ -2,7 +2,7 @@
 
 namespace ScwMeilisearch\Admin;
 
-use Kucrut\Vite;
+use Southcoastweb\Vite;
 
 class SettingsPage
 {
