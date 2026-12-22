@@ -1,6 +1,8 @@
 <?php
 
+use EvoMark\WpMeilisearch\Admin\MetaBox;
 use EvoMark\WpMeilisearch\Admin\SettingsPage;
+use EvoMark\WpMeilisearch\Cli;
 use EvoMark\WpMeilisearch\Meilisearch;
 use EvoMark\WpMeilisearch\ModelSync;
 use EvoMark\WpMeilisearch\Updater;
@@ -45,4 +47,9 @@ $rest = new RestApi([
     'base_url' => 'evo-meilisearch'
 ]);
 ModelSync::init();
+MetaBox::init();
 Updater::run();
+
+if (defined('WP_CLI') && WP_CLI) {
+    WP_CLI::add_command('meilisearch', Cli::class);
+}

@@ -17,6 +17,15 @@ Keeps your posts, pages and other public post types indexed on a Meilisearch ser
 
 * Changes that can't be sent to Meilisearch are now tried again every 5 minutes, and an admin notice is shown until they succeed
 * Password-protected posts are no longer indexed. Sync your indexes after updating to remove any that already are
+* Added relevance settings for each index: searchable fields and their order, sorting, synonyms and typo tolerance
+* Custom fields and taxonomies can now be indexed
+* Posts can now be excluded from search on their edit screen, and posts hidden from search engines by an SEO plugin can be left out
+* Indexes are now synced in the background, with their progress shown on the settings page
+* Added a status panel, with a connection test and a button to send failed changes again
+* Added WP-CLI commands: `wp meilisearch sync`, `wp meilisearch status` and `wp meilisearch retry`
+* Added the `evo-meilisearch_should-index` filter, to decide whether a post is indexed
+* Fixed content after a "More" tag or page break not being indexed
+* Fixed shortcodes and blocks using the wrong post while indexing
 * Media can now be indexed, unless it was uploaded to a post that isn't public
 * Syncing, rebuilding, deleting and changing settings now wait for Meilisearch to confirm that it worked
 * Deleting an index now asks for confirmation

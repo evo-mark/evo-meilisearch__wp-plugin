@@ -16,7 +16,10 @@ class OptionsPatch extends BaseRestController
         'admin_key' => ['string'],
         'site_key' => ['string'],
         'indexable_types' => ['array'],
-        'index_prefix' => ['string']
+        'index_prefix' => ['string'],
+        'custom_fields' => ['array'],
+        'taxonomies' => ['array'],
+        'respect_noindex' => ['boolean']
     ];
 
     public function __construct()

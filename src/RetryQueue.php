@@ -55,6 +55,11 @@ class RetryQueue
         }
     }
 
+    public static function lastError(): string
+    {
+        return (string) get_option(self::ERROR_OPTION);
+    }
+
     public static function schedule(): void
     {
         if (!wp_next_scheduled(self::HOOK)) {
@@ -83,7 +88,7 @@ class RetryQueue
                 ),
                 $count
             )),
-            esc_html(sprintf(__('Last error: %s', 'evo-meilisearch'), get_option(self::ERROR_OPTION)))
+            esc_html(sprintf(__('Last error: %s', 'evo-meilisearch'), self::lastError()))
         );
     }
 }

@@ -17,6 +17,7 @@
 		</v-toolbar>
 		<v-main>
 			<div class="container mx-auto">
+				<SectionStatus ref="status" class="my-8" />
 				<SectionApiKeys :options="options" />
 				<SectionIndexes
 					:options="options"
@@ -24,6 +25,7 @@
 					class="my-8"
 					@clean-props="onCleanProps"
 				/>
+				<SectionFields :options="options" class="my-8" />
 			</div>
 			<Snackbar />
 		</v-main>
@@ -37,23 +39,26 @@ import { isEqual, debounce, cloneDeep, reduce, isPlainObject, isEmpty, omit } fr
 import { useApi } from "composables";
 import { useAppStore } from "stores";
 import Snackbar from "components/Snackbar.vue";
-import { SectionApiKeys, SectionIndexes } from "sections";
+import { SectionApiKeys, SectionFields, SectionIndexes, SectionStatus } from "sections";
 
 const options = reactive({
 	errors: {},
 });
 let optionsDefaults = reactive({});
 let optionsLoading = ref(true);
+const status = ref(null);
 const api = useApi();
 const app = useAppStore();
 
 api.get("options", {
 	params: {
-		fields: ["host", "admin_key", "site_key", "indexable_types", "index_prefix"],
+		fields: ["host", "admin_key", "site_key", "indexable_types", "index_prefix", "custom_fields", "taxonomies", "respect_noindex"],
 	},
 })
 	.then((res) => {
 		Object.entries(res.data.data.options).forEach(([key, value]) => {
+			// WordPress stores booleans as text
+			if (key === "respect_noindex") value = Boolean(Number(value));
 			options[key] = optionsDefaults[key] = value;
 		});
 	})
@@ -86,6 +91,8 @@ const updateOptions = debounce(() => {
 	api.patch("options", changes)
 		.then(() => {
 			options.errors = {};
+			// The connection and the selected indexes may have changed
+			status.value?.fetchStatus();
 		})
 		.catch((err) => {
 			const errors = err.response?.data?.data?.params;

@@ -99,6 +99,7 @@
 								:icon="mdiRefresh"
 								size="x-small"
 								:disabled="isWordpressIndex(item.uid) === false"
+							:loading="sync.byIndex(item.uid)?.status === 'running'"
 								@click="confirmSyncIndex(item)"
 							/>
 							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="confirmDeleteIndex(item)" />
@@ -120,7 +121,10 @@
 		<v-dialog v-model="showConfirmSync" width="500px">
 			<v-card :title="`Confirm Sync of ${syncingItem.uid}`">
 				<template #text>
-					<p>All documents in this index will be destroyed and rebuilt with your current posts/pages.</p>
+					<p>
+						This index will be updated to match your current posts/pages, and any other documents in it will
+						be removed. It will continue in the background if you leave this page.
+					</p>
 				</template>
 				<template #actions>
 					<div class="flex w-full justify-between">
@@ -146,38 +150,7 @@
 				</template>
 			</v-card>
 		</v-dialog>
-		<v-dialog v-model="indexSettingsModal" width="1000px">
-			<v-card>
-				<v-toolbar>
-					<v-toolbar-title>Index settings for {{ selectedIndex.uid }}</v-toolbar-title>
-				</v-toolbar>
-
-				<v-card-item>
-					<Setting title="Filterable Attributes">
-						<template #help>
-							<p>
-								Filters have several use-cases, such as refining search results and creating faceted
-								search interfaces. You must make an attribute of your document filterable before it will
-								be available for filtering in your searches.
-							</p>
-						</template>
-						<v-select
-							:items="selectedIndexAttributes"
-							v-model="selectedIndexSettings.filterableAttributes"
-							label="Filterable Attributes"
-							density="compact"
-							multiple
-						/>
-					</Setting>
-				</v-card-item>
-				<template #actions>
-					<div class="flex w-full justify-between">
-						<v-btn @click="indexSettingsModal = false">Cancel</v-btn>
-						<v-btn color="primary" @click="updateIndexSettings">Save Changes</v-btn>
-					</div>
-				</template>
-			</v-card>
-		</v-dialog>
+		<IndexSettings v-model="indexSettingsModal" :index="selectedIndex" :options="options" />
 	</v-card>
 </template>
 
@@ -188,10 +161,11 @@ import { isEqual } from "lodash-es";
 import { mediumDateTime } from "helpers";
 import { mdiFileDocument, mdiRefresh, mdiDelete, mdiCog } from "@mdi/js";
 import IndexDocuments from "./Documents.vue";
-import { useAppStore } from "stores";
-import Setting from "components/Setting.vue";
+import { useAppStore, useSyncStore } from "stores";
+import IndexSettings from "./IndexSettings.vue";
 
 const app = useAppStore();
+const sync = useSyncStore();
 const api = useApi();
 const emit = defineEmits(["cleanProps"]);
 const props = defineProps({
@@ -322,14 +296,13 @@ const confirmSyncIndex = (item) => {
 };
 
 const syncIndex = () => {
-	// Large sites can take a while to sync, so don't time out
-	api.post("indexes/" + syncingItem.value.uid + "/documents", null, { timeout: 0 })
-		.then((res) => showResult(res, `${syncingItem.value.uid} was successfully synced`))
-		.catch((err) => showError(err, "Unable to sync index"))
-		.finally(() => {
-			showConfirmSync.value = false;
-		});
+	sync.start(syncingItem.value.uid);
+	showConfirmSync.value = false;
 };
+watch(
+	() => sync.finished,
+	() => fetchIndexes()
+);
 
 /* *********************************************
  * Documents
@@ -345,43 +318,9 @@ const showIndexDocuments = (item) => {
  * Settings
  * ******************************************* */
 let indexSettingsModal = ref(false);
-let selectedIndexSettings = ref([]);
-let selectedIndexDocuments = ref([]);
-let selectedIndexAttributes = computed(() => {
-	const first = selectedIndexDocuments.value[0];
-	if (!first) return [];
-	else return Object.keys(first).filter((k) => ["id"].includes(k) === false);
-});
 const showIndexSettings = (item) => {
-	api.get("index/settings/" + item.uid)
-		.then((res) => {
-			selectedIndexSettings.value = res.data.data.settings;
-		})
-		.catch((err) => showError(err, "Unable to get index settings"));
-	api.get("indexes/" + item.uid + "/documents", {
-		params: {
-			limit: 1,
-		},
-	})
-		.then((res) => {
-			selectedIndexDocuments.value = res.data.data.documents.results;
-		})
-		.catch((err) => showError(err, "Unable to get documents"));
-
 	selectedIndex.value = item;
 	indexSettingsModal.value = true;
-};
-
-const updateIndexSettings = () => {
-	const uid = selectedIndex.value.uid;
-	const data = {
-		index: uid,
-		// Only send what this dialog edits, so other settings are left alone
-		settings: { filterableAttributes: selectedIndexSettings.value.filterableAttributes },
-	};
-	api.patch("index/settings", data, { timeout: 0 })
-		.then((res) => showResult(res, `Settings for ${uid} were successfully updated`))
-		.catch((err) => showError(err, "Unable to update index settings"));
 };
 
 /* *********************************************

@@ -2,8 +2,6 @@
 
 namespace EvoMark\WpMeilisearch;
 
-use EvoMark\WpMeilisearch\PostResource;
-
 class ModelSync
 {
     private const BATCH_SIZE = 100;
@@ -23,7 +21,7 @@ class ModelSync
 
     public static function setupHooks()
     {
-        $indexable = self::getIndexableTypes();
+        $indexable = Options::indexableTypes();
         if (empty($indexable) || !Meilisearch::getInstance()->isConfigured()) return;
 
         self::$indexAll = in_array('all', $indexable, true);
@@ -34,6 +32,9 @@ class ModelSync
         add_action('publish_future_post', [__CLASS__, 'save']);
         add_action('added_term_relationship', [__CLASS__, 'changedTerms'], 10, 3);
         add_action('deleted_term_relationships', [__CLASS__, 'changedTerms'], 10, 3);
+        add_action('added_post_meta', [__CLASS__, 'changedMeta'], 10, 3);
+        add_action('updated_post_meta', [__CLASS__, 'changedMeta'], 10, 3);
+        add_action('deleted_post_meta', [__CLASS__, 'changedMeta'], 10, 3);
         add_action('transition_post_status', [__CLASS__, 'changedStatus'], 10, 3);
         add_action('post_updated', [__CLASS__, 'changedPassword'], 10, 3);
         add_action('wp_media_attach_action', [__CLASS__, 'changedParent'], 10, 2);
@@ -41,6 +42,7 @@ class ModelSync
         add_action('delete_attachment', [__CLASS__, 'deleted']);
 
         add_action(RetryQueue::HOOK, [__CLASS__, 'retry']);
+        add_action(IndexSync::HOOK, [IndexSync::class, 'runFromCron']);
         add_action('admin_notices', [RetryQueue::class, 'notice']);
 
         // Terms are often saved after the post, so wait until everything has been written before indexing
@@ -58,9 +60,19 @@ class ModelSync
      */
     public static function changedTerms($postId, $termTaxonomyIds, $taxonomy)
     {
-        if (!in_array($taxonomy, ['category', 'post_tag'], true)) return;
+        if (!in_array($taxonomy, ['category', 'post_tag', ...Options::taxonomies()], true)) return;
 
         self::$updates[$postId] = true;
+    }
+
+    /**
+     * Fields can be changed without saving the post, e.g. by other plugins
+     */
+    public static function changedMeta($metaIds, $postId, $key)
+    {
+        if (in_array($key, Options::customFields(), true) || isset(Visibility::hiddenBy()[$key])) {
+            self::$updates[$postId] = true;
+        }
     }
 
     /**
@@ -113,18 +125,16 @@ class ModelSync
     }
 
     /**
-     * Whether a post can be viewed by anybody, so is safe to be searchable
+     * Send the changes that failed earlier again, without waiting for the end of the request
+     *
+     * @return int How many posts still couldn't be sent
      */
-    public static function isPublic(\WP_Post $post): bool
+    public static function retryNow(): int
     {
-        if ($post->post_password !== '') return false;
-        if ($post->post_type !== 'attachment') return $post->post_status === 'publish';
-        if ($post->post_status !== 'inherit') return false;
+        self::retry();
+        self::flush();
 
-        // Attachments are only as visible as the post they were uploaded to
-        $parent = $post->post_parent ? get_post($post->post_parent) : null;
-
-        return !$parent || self::isPublic($parent);
+        return count(RetryQueue::all());
     }
 
     /**
@@ -137,7 +147,7 @@ class ModelSync
         self::$updates = self::$removals = [];
         if (empty($updates) && empty($removals)) return;
 
-        $indexable = self::getIndexableTypes();
+        $indexable = Options::indexableTypes();
         $mei = Meilisearch::getInstance();
         $handled = array_fill_keys($updates, true) + $removals;
         $failed = [];
@@ -163,12 +173,12 @@ class ModelSync
             $post = get_post($postId);
             if (!$post || !in_array($post->post_type, $indexable, true)) continue;
 
-            if (self::isPublic($post)) {
+            if (Visibility::isSearchable($post)) {
                 // Published again since it was queued for removal
                 unset($removals[$postId]);
                 $idsByType[$post->post_type][] = $postId;
             } elseif (in_array($post->post_status, ['publish', 'inherit'], true)) {
-                // Now has a password, or its parent is no longer public
+                // Now has a password, is excluded from search, or its parent is no longer public
                 $removals[$postId] = $post->post_type;
             }
         }
@@ -212,7 +222,7 @@ class ModelSync
      */
     private static function queueAttachments($parentId): void
     {
-        if (!in_array('attachment', self::getIndexableTypes(), true)) return;
+        if (!in_array('attachment', Options::indexableTypes(), true)) return;
 
         $attachmentIds = get_posts([
             'post_type' => 'attachment',
@@ -222,11 +232,6 @@ class ModelSync
             'fields' => 'ids',
         ]);
         foreach ($attachmentIds as $id) self::$updates[$id] = true;
-    }
-
-    private static function getIndexableTypes(): array
-    {
-        return (array) (get_option(WP_MEILISEARCH_OPTION_PREFIX . 'indexable_types') ?: []);
     }
 
     private static function getIndexes(string $postType): array

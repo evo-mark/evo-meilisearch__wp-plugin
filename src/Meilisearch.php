@@ -41,6 +41,9 @@ class Meilisearch
 
         $data['headers'] = $this->getHeaders();
 
+        // Uploads are allowed to take a while, but finding out that the server is down shouldn't
+        $data['connect_timeout'] = 3.0;
+
         try {
             $response = $this->client->request($method, $path, $data);
             return json_decode((string) $response->getBody());
@@ -101,29 +104,44 @@ class Meilisearch
         $deadline = microtime(true) + $timeout;
 
         while (!empty($pending)) {
-            $uids = array_slice($pending, 0, 100);
-            $response = $this->get('tasks', ['uids' => implode(',', $uids), 'limit' => count($uids)]);
+            $remaining = $this->getPendingTasks($pending);
 
             // The changes were accepted, but the API key may not be allowed to view tasks
-            if ($response instanceof MeilisearchError) return false;
+            if ($remaining instanceof MeilisearchError) return $remaining->responseCode === 422 ? $remaining : false;
 
-            $finished = [];
-            foreach ($response->results as $task) {
-                if (in_array($task->status, ['failed', 'canceled'], true)) {
-                    return new MeilisearchError('failed', [
-                        'message' => $task->error->message ?? 'Meilisearch cancelled the update'
-                    ], 422);
-                }
-                if ($task->status === 'succeeded') $finished[] = $task->uid;
-            }
-
-            $pending = array_values(array_diff($pending, $finished));
-            if (empty($pending)) break;
+            if (empty($remaining)) break;
             if (microtime(true) >= $deadline) return false;
-            if (empty($finished)) usleep(250000);
+            if (count($remaining) === count($pending)) usleep(250000);
+            $pending = $remaining;
         }
 
         return $confirmed;
+    }
+
+    /**
+     * Get the tasks that haven't finished yet, checking the 100 oldest
+     *
+     * @return array|MeilisearchError An error with the code 422 if any of the tasks failed
+     */
+    public function getPendingTasks(array $uids): array|MeilisearchError
+    {
+        if (empty($uids)) return [];
+
+        $checked = array_slice($uids, 0, 100);
+        $response = $this->get('tasks', ['uids' => implode(',', $checked), 'limit' => count($checked)]);
+        if ($response instanceof MeilisearchError) return $response;
+
+        $finished = [];
+        foreach ($response->results as $task) {
+            if (in_array($task->status, ['failed', 'canceled'], true)) {
+                return new MeilisearchError('failed', [
+                    'message' => $task->error->message ?? 'Meilisearch cancelled the update'
+                ], 422);
+            }
+            if ($task->status === 'succeeded') $finished[] = $task->uid;
+        }
+
+        return array_values(array_diff($uids, $finished));
     }
 
     private function getHeaders()

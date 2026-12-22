@@ -2,6 +2,7 @@
 
 namespace EvoMark\WpMeilisearch\Admin;
 
+use EvoMark\WpMeilisearch\Options;
 use EvoMark\WpVite\WpVite;
 
 class SettingsPage
@@ -109,6 +110,26 @@ class SettingsPage
             'type' => 'array',
             'description' => 'The post types that will be indexed on your Meilisearch server',
             'default' => [],
+        ]);
+
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'custom_fields', [
+            'type' => 'array',
+            'description' => 'Meta keys that will be included when posts are indexed',
+            'default' => [],
+            'sanitize_callback' => [Options::class, 'sanitizeList']
+        ]);
+
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'taxonomies', [
+            'type' => 'array',
+            'description' => 'Taxonomies that will be included when posts are indexed, besides categories and tags',
+            'default' => [],
+            'sanitize_callback' => [Options::class, 'sanitizeList']
+        ]);
+
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'respect_noindex', [
+            'type' => 'boolean',
+            'description' => 'Whether to leave out posts that an SEO plugin hides from search engines',
+            'default' => false,
         ]);
 
         register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'index_prefix', [
