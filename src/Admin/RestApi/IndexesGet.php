@@ -1,17 +1,19 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
-use GuzzleHttp\Client as GuzzleHttpClient;
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use Meilisearch\Contracts\IndexesQuery;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\IndexName;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class IndexesGet extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'indexes';
     protected $methods = 'GET';
 
@@ -27,11 +29,7 @@ class IndexesGet extends BaseRestController
     public function handler(WP_REST_Request $request)
     {
         $mei = Meilisearch::getInstance();
-        $response = $mei->get('/indexes');
-
-        if ($response->status === 'failed') {
-            wp_send_json_error($response->payload, $response->responseCode);
-        }
+        $response = $this->orFail($mei->get('/indexes', ['limit' => 1000]));
 
         wp_send_json_success([
             'status'     => 'success',
@@ -41,10 +39,7 @@ class IndexesGet extends BaseRestController
 
     private function filterResultsByPrefix($response)
     {
-        $prefix =  get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'index_prefix');
-        $filtered = $prefix ? array_filter($response->results, function ($result) use ($prefix) {
-            return preg_match("/^" . $prefix . "/", $result->uid);
-        }) : $response->results;
+        $filtered = array_filter($response->results, fn ($result) => IndexName::hasPrefix($result->uid));
 
         $response->total_available = count($response->results);
         $response->results = array_values($filtered);

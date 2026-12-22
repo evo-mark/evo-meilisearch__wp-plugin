@@ -1,9 +1,9 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwWpRestRegistration\BaseRestController;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
@@ -34,7 +34,7 @@ class OptionsGet extends BaseRestController
         $fields =  $request->get_param('fields');
         $options = [];
         foreach ($fields as $field) {
-            $options[$field] = get_option(SCW_MEILISEARCH_OPTION_PREFIX . $field);
+            $options[$field] = get_option(WP_MEILISEARCH_OPTION_PREFIX . $field);
         }
 
         wp_send_json_success([

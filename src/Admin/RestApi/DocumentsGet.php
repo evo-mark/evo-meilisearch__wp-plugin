@@ -1,15 +1,18 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class DocumentsGet extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'indexes/(?P<index>\S+)/documents';
     protected $methods = 'GET';
 
@@ -29,7 +32,7 @@ class DocumentsGet extends BaseRestController
         $offset =  $request->get_param('offset');
 
         $mei = Meilisearch::getInstance();
-        $response = $mei->get('/indexes/' . $index . "/documents", ['limit' => $limit ?? 10, 'offset' => $offset ?? 0]);
+        $response = $this->orFail($mei->get('/indexes/' . $index . "/documents", ['limit' => $limit ?? 10, 'offset' => $offset ?? 0]));
 
         wp_send_json_success([
             'status'     => 'success',

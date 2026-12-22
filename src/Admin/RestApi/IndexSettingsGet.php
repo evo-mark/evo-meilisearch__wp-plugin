@@ -1,15 +1,18 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class IndexSettingsGet extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'index/settings/(?P<index>\S+)';
     protected $methods = 'GET';
 
@@ -23,7 +26,7 @@ class IndexSettingsGet extends BaseRestController
         $index = (string) $request['index'];
 
         $mei = Meilisearch::getInstance();
-        $settings = $mei->get('/indexes/' . $index . '/settings');
+        $settings = $this->orFail($mei->get('/indexes/' . $index . '/settings'));
 
         wp_send_json_success([
             'status'     => 'success',

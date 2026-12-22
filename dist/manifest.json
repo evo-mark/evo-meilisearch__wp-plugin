@@ -1,14 +1,11 @@
 {
-  "resources/js/main.css": {
-    "file": "assets/main-cc554d53.css",
-    "src": "resources/js/main.css"
-  },
   "resources/js/main.js": {
-    "css": [
-      "assets/main-cc554d53.css"
-    ],
-    "file": "assets/main-48eb7056.js",
+    "file": "assets/main-DGwfBrtX.js",
+    "name": "main",
+    "src": "resources/js/main.js",
     "isEntry": true,
-    "src": "resources/js/main.js"
+    "css": [
+      "assets/main-DH1zpSrV.css"
+    ]
   }
 }

@@ -1,12 +1,20 @@
 <?php
 
-namespace ScwMeilisearch;
+namespace EvoMark\WpMeilisearch;
 
-use ScwMeilisearch\PostResource;
+use EvoMark\WpMeilisearch\PostResource;
 
 class ModelSync
 {
+    private const BATCH_SIZE = 100;
+
     public static $indexAll;
+
+    /** Post IDs to index, as [id => true] */
+    private static array $updates = [];
+
+    /** Posts to remove from their indexes, as [id => post type] */
+    private static array $removals = [];
 
     public static function init()
     {
@@ -15,79 +23,115 @@ class ModelSync
 
     public static function setupHooks()
     {
-        $indexable = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types');
-        if (empty($indexable)) return;
+        $indexable = self::getIndexableTypes();
+        if (empty($indexable) || !Meilisearch::getInstance()->isConfigured()) return;
 
-        self::$indexAll = in_array('all', $indexable);
+        self::$indexAll = in_array('all', $indexable, true);
         add_action('save_post', [__CLASS__, 'save']);
         add_action('untrash_post', [__CLASS__, 'save']);
         add_action('publish_future_post', [__CLASS__, 'save']);
-        add_action('added_term_relationships', [__CLASS__, 'changedCategory'], 10, 3);
-        add_action('deleted_term_relationships', [__CLASS__, 'changedCategory'], 10, 3);
+        add_action('added_term_relationship', [__CLASS__, 'changedTerms'], 10, 3);
+        add_action('deleted_term_relationships', [__CLASS__, 'changedTerms'], 10, 3);
+        add_action('transition_post_status', [__CLASS__, 'changedStatus'], 10, 3);
         add_action('before_delete_post', [__CLASS__, 'deleted']);
-        add_action('wp_trash_post', [__CLASS__, 'deleted']);
-    }
 
-    public static function updateModel(int $postId)
-    {
-        $indexable = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types');
-
-        $post = get_post($postId);
-        $postType = $post->post_type;
-        $status = $post->post_status;
-        if ($status !== 'publish') return;
-        if (in_array($postType, $indexable) === false) return;
-
-        $indexes = [self::getIndex($postType)];
-        if (self::$indexAll === true) $indexes[] = self::getIndex('all');
-
-        $payload = [PostResource::single($post)];
-
-        $mei = Meilisearch::getInstance();
-        try {
-            foreach ($indexes as $index) {
-                $mei->post('indexes/' . $index . '/documents?primaryKey=id', $payload);
-            }
-        } catch (\Exception $e) {
-            error_log(print_r($e->getMessage(), true));
-        }
-    }
-
-    private static function getIndex($postType)
-    {
-        $prefix =  get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'index_prefix');
-        return $prefix . $postType;
+        // Terms are often saved after the post, so wait until everything has been written before indexing
+        add_action('shutdown', [__CLASS__, 'flush']);
     }
 
     public static function save($postId)
     {
         $parentId = wp_is_post_revision($postId);
-        $postId = $parentId ? $parentId : $postId;
-        self::updateModel($postId);
+        self::$updates[$parentId ? $parentId : $postId] = true;
     }
 
-    public static function changedCategory(int $postId, array $taxonomyIds, string $taxonomySlug)
+    /**
+     * @param int|array $termTaxonomyIds A single ID when added, an array of IDs when deleted
+     */
+    public static function changedTerms($postId, $termTaxonomyIds, $taxonomy)
     {
-        if ($taxonomySlug !== 'category') return;
+        if (!in_array($taxonomy, ['category', 'post_tag'], true)) return;
 
-        self::updateModel($postId);
+        self::$updates[$postId] = true;
+    }
+
+    /**
+     * Remove posts that are no longer public, e.g. now draft, private or trashed
+     */
+    public static function changedStatus($newStatus, $oldStatus, $post)
+    {
+        if ($oldStatus === 'publish' && $newStatus !== 'publish') {
+            self::$removals[$post->ID] = $post->post_type;
+        }
     }
 
     public static function deleted($postId)
     {
         $post = get_post($postId);
-        $postType = $post->post_type;
+        if ($post) self::$removals[$post->ID] = $post->post_type;
+    }
 
-        $indexes = [self::getIndex($postType)];
-        if (self::$indexAll === true) $indexes[] = self::getIndex('all');
+    /**
+     * Send all of the changes made during this request to Meilisearch
+     */
+    public static function flush()
+    {
+        $updates = array_keys(self::$updates);
+        $removals = self::$removals;
+        self::$updates = self::$removals = [];
 
+        $indexable = self::getIndexableTypes();
         $mei = Meilisearch::getInstance();
+
         try {
-            foreach ($indexes as $index) {
-                $mei->delete('indexes/' . $index . '/documents/' . $postId);
+            $postsByIndex = [];
+            foreach ($updates as $postId) {
+                $post = get_post($postId);
+                if (!$post || $post->post_status !== 'publish') continue;
+
+                // Published again since it was queued for removal
+                unset($removals[$postId]);
+
+                if (!in_array($post->post_type, $indexable, true)) continue;
+                foreach (self::getIndexes($post->post_type) as $index) {
+                    $postsByIndex[$index][] = $post;
+                }
             }
-        } catch (\Exception $e) {
-            error_log(print_r($e->getMessage(), true));
+
+            foreach ($postsByIndex as $index => $posts) {
+                foreach (array_chunk($posts, self::BATCH_SIZE) as $batch) {
+                    self::logFailure($mei->post('indexes/' . $index . '/documents?primaryKey=id', PostResource::collection($batch)));
+                }
+            }
+
+            foreach ($removals as $postId => $postType) {
+                if (!in_array($postType, $indexable, true)) continue;
+                foreach (self::getIndexes($postType) as $index) {
+                    self::logFailure($mei->delete('indexes/' . $index . '/documents/' . $postId));
+                }
+            }
+        } catch (\Throwable $e) {
+            error_log('WP Meilisearch: ' . $e->getMessage());
+        }
+    }
+
+    private static function getIndexableTypes(): array
+    {
+        return (array) (get_option(WP_MEILISEARCH_OPTION_PREFIX . 'indexable_types') ?: []);
+    }
+
+    private static function getIndexes(string $postType): array
+    {
+        $indexes = [IndexName::fromType($postType)];
+        if (self::$indexAll === true) $indexes[] = IndexName::fromType('all');
+
+        return $indexes;
+    }
+
+    private static function logFailure($response): void
+    {
+        if ($response instanceof MeilisearchError) {
+            error_log('WP Meilisearch: ' . $response->getMessage());
         }
     }
 }

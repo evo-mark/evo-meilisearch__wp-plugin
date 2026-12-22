@@ -63,13 +63,14 @@
 						<v-card title="Confirm Rebuilding of Indexes">
 							<template #text>
 								<p>
-									Indexes that don't exist will be created and any indexes under your prefix that are
-									unselected will be deleted, including any documents in that index.
+									Indexes that don't exist will be created. If you have set an index prefix, this
+									site's indexes for unselected post types will be deleted, including any documents in
+									them.
 								</p>
 							</template>
 							<template #actions>
 								<div class="flex w-full justify-between">
-									<v-btn text @click="showConfirmRebuild = false">Cancel</v-btn>
+									<v-btn @click="showConfirmRebuild = false">Cancel</v-btn>
 									<v-btn color="primary" @click="rebuildIndexes">Confirm</v-btn>
 								</div>
 							</template>
@@ -80,27 +81,27 @@
 					<h4 class="text-lg font-bold mb-4 my-2">Current Indexes on Server</h4>
 					<VDataTable :headers="indexHeaders" :items="indexes.results" item-value="uid">
 						<template #item.createdAt="{ item }">
-							{{ mediumDateTime(item.raw.createdAt) }}
+							{{ mediumDateTime(item.createdAt) }}
 						</template>
 						<template #item.updatedAt="{ item }">
-							{{ mediumDateTime(item.raw.updatedAt) }}
+							{{ mediumDateTime(item.updatedAt) }}
 						</template>
 						<template #item.actions="{ item }">
-							<v-btn size="x-small" class="mr-4" :icon="mdiCog" @click="showIndexSettings(item.raw)" />
+							<v-btn size="x-small" class="mr-4" :icon="mdiCog" @click="showIndexSettings(item)" />
 							<v-btn
 								size="x-small"
 								class="mr-4"
 								:icon="mdiFileDocument"
-								@click="showIndexDocuments(item.raw)"
+								@click="showIndexDocuments(item)"
 							/>
 							<v-btn
 								class="mr-4"
 								:icon="mdiRefresh"
 								size="x-small"
-								:disabled="isWordpressIndex(item.raw.uid) === false"
-								@click="confirmSyncIndex(item.raw)"
+								:disabled="isWordpressIndex(item.uid) === false"
+								@click="confirmSyncIndex(item)"
 							/>
-							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="deleteIndex(item.raw)" />
+							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="deleteIndex(item)" />
 						</template>
 						<template #no-data>
 							<td :colspan="indexHeaders.length" class="text-center py-8 opacity-60">
@@ -123,7 +124,7 @@
 				</template>
 				<template #actions>
 					<div class="flex w-full justify-between">
-						<v-btn text @click="showConfirmSync = false">Cancel</v-btn>
+						<v-btn @click="showConfirmSync = false">Cancel</v-btn>
 						<v-btn color="primary" @click="syncIndex">Confirm</v-btn>
 					</div>
 				</template>
@@ -155,7 +156,7 @@
 				</v-card-item>
 				<template #actions>
 					<div class="flex w-full justify-between">
-						<v-btn text @click="indexSettingsModal = false">Cancel</v-btn>
+						<v-btn @click="indexSettingsModal = false">Cancel</v-btn>
 						<v-btn color="primary" @click="updateIndexSettings">Save Changes</v-btn>
 					</div>
 				</template>
@@ -167,7 +168,6 @@
 <script setup>
 import { useApi } from "composables";
 import { ref, computed, watch } from "vue";
-import { VDataTable } from "vuetify/labs/VDataTable";
 import { isEqual } from "lodash-es";
 import { mediumDateTime } from "helpers";
 import { mdiFileDocument, mdiRefresh, mdiDelete, mdiCog } from "@mdi/js";
@@ -193,6 +193,10 @@ let postTypes = ref({});
 let indexes = ref({});
 let categories = ref(window.$meilisearch.categories);
 
+const showError = (err, fallback) => {
+	app.addMessage("error", err.response?.data?.data?.message || fallback);
+};
+
 const formattedTypes = computed(() => {
 	return Object.entries(postTypes.value).map(([key, label]) => ({
 		label,
@@ -204,11 +208,7 @@ api.get("post-types")
 		postTypes.value = res.data.data;
 		postTypes.value["all"] = "All";
 	})
-	.catch((err) => {
-		console.log(err);
-		const message = err.response.data?.data?.message;
-		if (message) app.addMessage("error", message);
-	});
+	.catch((err) => showError(err, "Unable to get post types"));
 
 const fetchIndexes = () => {
 	return api
@@ -216,10 +216,7 @@ const fetchIndexes = () => {
 		.then((res) => {
 			indexes.value = res.data.data?.indexes || [];
 		})
-		.catch((err) => {
-			const message = err.response.data?.data?.message;
-			if (message) app.addMessage("error", message);
-		});
+		.catch((err) => showError(err, "Unable to get indexes"));
 };
 fetchIndexes();
 
@@ -253,6 +250,7 @@ const indexHeaders = [
 	},
 	{
 		key: "actions",
+		sortable: false,
 	},
 ];
 
@@ -276,19 +274,20 @@ const resetIndexOptions = () => {
 };
 
 const rebuildIndexes = () => {
-	api.put("indexes")
+	api.put("indexes", null, { timeout: 0 })
 		.then(() => {
 			emit("cleanProps");
 			return fetchIndexes();
 		})
+		.catch((err) => showError(err, "Unable to rebuild indexes"))
 		.finally(() => {
 			showConfirmRebuild.value = false;
 		});
 };
 
 const isWordpressIndex = (uid) => {
-	return !!props.options.indexable_types.find((t) => {
-		return uid === `${props.options.index_prefix}${t}`;
+	return (props.options.indexable_types || []).some((t) => {
+		return uid === `${props.options.index_prefix || ""}${t}`;
 	});
 };
 
@@ -300,9 +299,13 @@ const confirmSyncIndex = (item) => {
 };
 
 const syncIndex = () => {
-	api.post("indexes/" + syncingItem.value.uid + "/documents").then(() => {
-		showConfirmSync.value = false;
-	});
+	// Large sites can take a while to sync, so don't time out
+	api.post("indexes/" + syncingItem.value.uid + "/documents", null, { timeout: 0 })
+		.then(() => app.addMessage("success", `${syncingItem.value.uid} was successfully synced`))
+		.catch((err) => showError(err, "Unable to sync index"))
+		.finally(() => {
+			showConfirmSync.value = false;
+		});
 };
 
 /* *********************************************
@@ -327,16 +330,20 @@ let selectedIndexAttributes = computed(() => {
 	else return Object.keys(first).filter((k) => ["id"].includes(k) === false);
 });
 const showIndexSettings = (item) => {
-	api.get("index/settings/" + item.uid).then((res) => {
-		selectedIndexSettings.value = res.data.data.settings;
-	});
+	api.get("index/settings/" + item.uid)
+		.then((res) => {
+			selectedIndexSettings.value = res.data.data.settings;
+		})
+		.catch((err) => showError(err, "Unable to get index settings"));
 	api.get("indexes/" + item.uid + "/documents", {
 		params: {
 			limit: 1,
 		},
-	}).then((res) => {
-		selectedIndexDocuments.value = res.data.data.documents.results;
-	});
+	})
+		.then((res) => {
+			selectedIndexDocuments.value = res.data.data.documents.results;
+		})
+		.catch((err) => showError(err, "Unable to get documents"));
 
 	selectedIndex.value = item;
 	indexSettingsModal.value = true;
@@ -345,18 +352,21 @@ const showIndexSettings = (item) => {
 const updateIndexSettings = () => {
 	api.patch("index/settings", {
 		index: selectedIndex.value.uid,
-		settings: selectedIndexSettings.value,
-	}).then(() => {
-		app.addMessage("success", `Settings for ${selectedIndex.value.uid} were successfully updated`);
-	});
+		// Only send what this dialog edits, so other settings are left alone
+		settings: { filterableAttributes: selectedIndexSettings.value.filterableAttributes },
+	})
+		.then(() => {
+			app.addMessage("success", `Settings for ${selectedIndex.value.uid} were successfully updated`);
+		})
+		.catch((err) => showError(err, "Unable to update index settings"));
 };
 
 /* *********************************************
  * Delete Index
  * ******************************************* */
 const deleteIndex = (item) => {
-	api.delete("indexes/" + item.uid).then(() => {
-		return fetchIndexes();
-	});
+	api.delete("indexes/" + item.uid)
+		.then(() => fetchIndexes())
+		.catch((err) => showError(err, "Unable to delete index"));
 };
 </script>

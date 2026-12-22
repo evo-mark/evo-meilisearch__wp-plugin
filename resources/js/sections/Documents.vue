@@ -6,16 +6,16 @@
 					:headers="headers"
 					:items="documents.results"
 					item-value="id"
-					:items-length="documents.total"
+					:items-length="documents.total || 0"
 					:items-per-page="limit"
 					:loading="isLoading"
 					density="compact"
 					@update:options="updateTable"
 				>
-					<template #item.tags="{ item, value }">
-						<div v-if="Array.isArray(item.raw.tags) && item.raw.tags.length" class="text-center">
+					<template #item.tags="{ item }">
+						<div v-if="Array.isArray(item.tags) && item.tags.length" class="text-center">
 							<v-chip
-								v-for="tag in item.raw.tags"
+								v-for="tag in item.tags"
 								size="x-small"
 								label
 								variant="outlined"
@@ -25,13 +25,13 @@
 						</div>
 					</template>
 					<template #item.thumbnail="{ item }">
-						<v-img :src="item.raw.thumbnail" />
+						<v-img :src="item.thumbnail" />
 					</template>
 					<template #item.content="{ item }">
-						<p class="line-clamp-2" v-text="item.raw.content" />
+						<p class="line-clamp-2" v-text="item.content" />
 					</template>
 					<template #item.pl="{ item }">
-						<a :href="item.raw.pl" taget="_blank">Link</a>
+						<a :href="item.pl" target="_blank">Link</a>
 					</template>
 					<template #no-data>
 						<td :colspan="headers.length" class="text-center py-8 opacity-60">
@@ -54,10 +54,11 @@
 <script setup>
 import { computed, watch, ref } from "vue";
 import { useApi } from "composables";
-import { VDataTableServer } from "vuetify/labs/VDataTable";
 import { startCase } from "lodash-es";
+import { useAppStore } from "stores";
 
 const api = useApi();
+const app = useAppStore();
 const emit = defineEmits(["update:modelValue"]);
 const props = defineProps({
 	modelValue: {
@@ -98,6 +99,10 @@ const fetchUpdatedTable = (v) => {
 	})
 		.then((res) => {
 			documents.value = res.data.data.documents;
+		})
+		.catch((err) => {
+			documents.value = {};
+			app.addMessage("error", err.response?.data?.data?.message || "Unable to get documents");
 		})
 		.finally(() => {
 			isLoading.value = false;

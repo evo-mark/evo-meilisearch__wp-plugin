@@ -1,14 +1,18 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
-use ScwMeilisearch\Meilisearch;
-use ScwWpRestRegistration\BaseRestController;
+use WP_REST_Request;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class IndexSettingsPatch extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'index/settings';
     protected $methods = 'PATCH';
     protected $rules = [
@@ -21,16 +25,19 @@ class IndexSettingsPatch extends BaseRestController
         return current_user_can('manage_options');
     }
 
-    public function handler()
+    public function handler(WP_REST_Request $request)
     {
         $validated = $this->validated();
 
-        if (is_array($validated['settings']['synonyms'])) {
-            $validated['settings']['synonyms'] = (object) [];
+        // Empty JSON objects are decoded as empty arrays, which Meilisearch rejects for these settings
+        foreach (['synonyms', 'embedders'] as $key) {
+            if (($validated['settings'][$key] ?? null) === []) {
+                $validated['settings'][$key] = (object) [];
+            }
         }
 
         $mei = Meilisearch::getInstance();
-        $response = $mei->patch('/indexes/' . $validated['index'] . '/settings', $validated['settings']);
+        $response = $this->orFail($mei->patch('/indexes/' . $validated['index'] . '/settings', $validated['settings']));
 
         wp_send_json_success([
             'status'     => 'success',

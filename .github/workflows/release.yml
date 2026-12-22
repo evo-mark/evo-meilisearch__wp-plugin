@@ -1,0 +1,84 @@
+name: release
+
+# Releases when a commit message since the last tag contains #major, #minor or #patch
+on:
+    push:
+        branches:
+            - main
+
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+permissions:
+    contents: read
+
+jobs:
+    version:
+        runs-on: ubuntu-latest
+        outputs:
+            version: ${{ steps.version.outputs.version }}
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+
+            - name: Get next version
+              id: version
+              run: |
+                  version=$(bin/next-version.sh)
+                  echo "version=$version" >> "$GITHUB_OUTPUT"
+                  echo "Next version: ${version:-none, nothing to release}"
+
+            - name: Check changelog
+              if: steps.version.outputs.version != ''
+              env:
+                  VERSION: ${{ steps.version.outputs.version }}
+              run: |
+                  if ! grep -qxF "= $VERSION =" readme.txt; then
+                      echo "::error file=readme.txt::Add a changelog entry for $VERSION"
+                      exit 1
+                  fi
+
+    ci:
+        needs: version
+        uses: ./.github/workflows/ci.yml
+        with:
+            version: ${{ needs.version.outputs.version }}
+
+    release:
+        needs: [version, ci]
+        if: needs.version.outputs.version != ''
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v6
+
+            - uses: actions/download-artifact@v8
+              with:
+                  name: package
+                  path: build
+
+            # The update checker reads the version from the plugin header in the tag, so it has to be committed there
+            - name: Create tag
+              env:
+                  TAG: v${{ needs.version.outputs.version }}
+                  VERSION: ${{ needs.version.outputs.version }}
+              run: |
+                  if git ls-remote --exit-code origin "refs/tags/$TAG" > /dev/null; then
+                      echo "$TAG was already created by an earlier attempt"
+                      exit 0
+                  fi
+                  git config user.name "github-actions[bot]"
+                  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+                  bin/set-version.sh "$VERSION" .
+                  git commit -am "Release $TAG"
+                  git tag "$TAG"
+                  git push origin "refs/tags/$TAG"
+
+            - name: Publish GitHub release
+              env:
+                  GH_TOKEN: ${{ github.token }}
+                  TAG: v${{ needs.version.outputs.version }}
+              run: gh release create "$TAG" build/evo-meilisearch.zip --verify-tag --latest --title "$TAG" --generate-notes

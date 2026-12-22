@@ -1,6 +1,26 @@
-@import "tailwindcss/base";
-@import "tailwindcss/components";
-@import "tailwindcss/utilities";
+/* Vuetify's layers have to be declared here as well, so that Tailwind's utilities can override its components */
+@layer theme, base, vuetify-core, vuetify-components, vuetify-overrides, vuetify-utilities, components, utilities, vuetify-final;
+
+@import "tailwindcss" source("../js");
+
+@utility container {
+	margin-inline: auto;
+	padding-inline: 2rem;
+}
+
+/*
+ * WordPress' admin styles aren't in a layer, so they'd override everything from Vuetify and Tailwind.
+ * This ignores them inside of the app. SVGs are left out because it would also reset their attributes.
+ */
+.v-application,
+.v-overlay-container {
+	&,
+	& :not(svg, svg *),
+	& :not(svg, svg *)::before,
+	& :not(svg, svg *)::after {
+		all: revert-layer;
+	}
+}
 
 #wpcontent {
 	padding-left: 0 !important;
@@ -10,12 +30,14 @@
 	padding-bottom: 0;
 }
 
-.v-application {
-	min-height: 100%;
-}
+@layer utilities {
+	.v-application {
+		min-height: 100%;
+	}
 
-.v-application__wrap {
-	min-height: calc(100vh - var(--wp-admin--admin-bar--height));
+	.v-application__wrap {
+		min-height: calc(100vh - var(--wp-admin--admin-bar--height));
+	}
 }
 
 html,

@@ -1,6 +1,6 @@
 <?php
 
-namespace ScwMeilisearch;
+namespace EvoMark\WpMeilisearch;
 
 class PostResource
 {

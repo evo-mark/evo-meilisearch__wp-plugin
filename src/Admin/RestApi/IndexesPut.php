@@ -1,15 +1,19 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\IndexName;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class IndexesPut extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'indexes';
     protected $methods = 'PUT';
 
@@ -24,41 +28,44 @@ class IndexesPut extends BaseRestController
 
     public function handler(WP_REST_Request $request)
     {
-        $prefix =  get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'index_prefix');
-        $types =  get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types');
+        $types = (array) (get_option(WP_MEILISEARCH_OPTION_PREFIX . 'indexable_types') ?: []);
+        $wanted = array_map([IndexName::class, 'fromType'], $types);
 
         $mei = Meilisearch::getInstance();
-        $response = $mei->get('/indexes');
-        $results = $this->filterResultsByPrefix($response, $prefix);
+        $response = $this->orFail($mei->get('/indexes', ['limit' => 1000]));
+        $existing = array_column($response->results, 'uid');
 
-        foreach ($types as $type) {
-            $indexName = $prefix . $type;
-            $existing = array_search($indexName, array_column($results, 'uid'));
-            if (empty($existing)) $this->createIndex($indexName);
+        $created = array_values(array_diff($wanted, $existing));
+        foreach ($created as $index) {
+            $this->orFail($mei->post('/indexes', [
+                'uid' => $index,
+                'primaryKey' => 'id'
+            ]));
+        }
+
+        $deleted = $this->getUnselected($existing, $wanted);
+        foreach ($deleted as $index) {
+            $this->orFail($mei->delete('/indexes/' . $index));
         }
 
         wp_send_json_success([
             'status'     => 'success',
-            'indexes'     => $results
+            'created'    => $created,
+            'deleted'    => $deleted
         ]);
     }
 
-    private function filterResultsByPrefix($response, $prefix)
+    /**
+     * Find this site's indexes for post types that are no longer selected.
+     * Without a prefix there's no way to know that an index belongs to this site, so none are returned.
+     */
+    private function getUnselected(array $existing, array $wanted): array
     {
-        $filtered = $prefix ? array_filter($response->results, function ($result) use ($prefix) {
-            return preg_match("/^" . $prefix . "/", $result->uid);
-        }) : $response->results;
+        if (IndexName::prefix() === '') return [];
 
-        return $filtered;
-    }
-
-    private function createIndex($name)
-    {
-        $mei = Meilisearch::getInstance();
-        $response = $mei->post('/indexes', [
-            'uid' => $name,
-            'primaryKey' => 'id'
-        ]);
-        return $response;
+        return array_values(array_filter(
+            array_diff($existing, $wanted),
+            fn ($index) => IndexName::toType($index) !== null
+        ));
     }
 }

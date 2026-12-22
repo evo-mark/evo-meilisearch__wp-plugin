@@ -33,8 +33,9 @@
 <script setup>
 import Meilisearch from "./logos/Meilisearch.vue";
 import { reactive, watch, ref } from "vue";
-import { isEqual, debounce, cloneDeep, reduce, isPlainObject } from "lodash-es";
+import { isEqual, debounce, cloneDeep, reduce, isPlainObject, isEmpty, omit } from "lodash-es";
 import { useApi } from "composables";
+import { useAppStore } from "stores";
 import Snackbar from "components/Snackbar.vue";
 import { SectionApiKeys, SectionIndexes } from "sections";
 
@@ -44,6 +45,7 @@ const options = reactive({
 let optionsDefaults = reactive({});
 let optionsLoading = ref(true);
 const api = useApi();
+const app = useAppStore();
 
 api.get("options", {
 	params: {
@@ -74,25 +76,34 @@ const getDifferences = function (obj1, obj2) {
 	);
 };
 
-const updateOptions = debounce((difference) => {
-	api.patch("options", difference).catch((err) => {
-		const errors = err.response?.data?.data?.params;
-		if (Object.keys(errors)) {
-			Object.keys(options).forEach((key) => {
-				if (key === "errors") return;
-				options.errors[key] = errors[key] ? errors[key] : null;
-			});
-		}
-	});
+// Collects every change made since the last save, so none are lost when the save is debounced
+let pendingChanges = {};
+
+const updateOptions = debounce(() => {
+	const changes = pendingChanges;
+	pendingChanges = {};
+
+	api.patch("options", changes)
+		.then(() => {
+			options.errors = {};
+		})
+		.catch((err) => {
+			const errors = err.response?.data?.data?.params;
+			options.errors = errors || {};
+			if (!errors) app.addMessage("error", "Unable to save your changes");
+		});
 }, 500);
 
 watch(
-	() => cloneDeep(options),
+	() => cloneDeep(omit(options, "errors")),
 	(newValue, oldValue) => {
 		if (optionsLoading.value === true) return;
 
 		const difference = getDifferences(newValue, oldValue);
-		updateOptions(difference);
+		if (isEmpty(difference)) return;
+
+		Object.assign(pendingChanges, difference);
+		updateOptions();
 	}
 );
 

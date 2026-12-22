@@ -1,15 +1,18 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class IndexesDelete extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
     protected $path = 'indexes/(?P<index>\S+)';
     protected $methods = 'DELETE';
 
@@ -27,7 +30,7 @@ class IndexesDelete extends BaseRestController
         $index = (string) $request['index'];
 
         $mei = Meilisearch::getInstance();
-        $mei->delete('/indexes/' . $index);
+        $this->orFail($mei->delete('/indexes/' . $index));
 
         wp_send_json_success([
             'status'     => 'success',

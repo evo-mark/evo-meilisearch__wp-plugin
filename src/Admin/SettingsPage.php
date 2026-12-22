@@ -1,8 +1,8 @@
 <?php
 
-namespace ScwMeilisearch\Admin;
+namespace EvoMark\WpMeilisearch\Admin;
 
-use Southcoastweb\Vite;
+use EvoMark\WpVite\WpVite;
 
 class SettingsPage
 {
@@ -16,7 +16,7 @@ class SettingsPage
         add_filter('print_styles_array', function ($arr) {
             if (!is_admin()) return $arr;
             $screen = get_current_screen();
-            if ($screen->base !== "settings_page_scw-meilisearch") return $arr;
+            if ($screen->base !== "settings_page_evo-meilisearch") return $arr;
             else return array_filter($arr, fn ($style) => in_array($style, ['forms']) === false);
         });
         self::resources();
@@ -25,10 +25,10 @@ class SettingsPage
     public static function register()
     {
         add_options_page(
-            'SCW Meilisearch',
+            'WP Meilisearch',
             'Searching',
             'manage_options',
-            'scw-meilisearch',
+            'evo-meilisearch',
             [__CLASS__, 'render']
         );
     }
@@ -36,7 +36,7 @@ class SettingsPage
     public static function render()
     {
 ?>
-        <div id="scw-meilisearch-settings-page"></div>
+        <div id="evo-meilisearch-settings-page"></div>
 <?php
     }
 
@@ -45,7 +45,7 @@ class SettingsPage
         add_action('admin_enqueue_scripts', function (): void {
             $screen = get_current_screen();
 
-            if ($screen->base !== "settings_page_scw-meilisearch") return;
+            if ($screen->base !== "settings_page_evo-meilisearch") return;
 
             add_action('admin_head', function () {
                 echo "<style>html,body {background:#0f172a}.notice-error.is-dismissible {display: none;}</style>";
@@ -53,23 +53,17 @@ class SettingsPage
 
             add_filter('admin_footer_text', '__return_empty_string', 11);
             add_filter('update_footer', '__return_empty_string', 11);
-            add_filter('vite_for_wp__asset_url', function ($url) {
-                $url = str_replace(SCW_MEILISEARCH_ROOT_DIR, '/plugins/scw-meilisearch', $url);
-                return $url;
-            });
 
-            Vite\enqueue_asset(
-                SCW_MEILISEARCH_ROOT_DIR . '/dist',
-                'resources/js/main.js',
-                [
-                    'handle' => 'scw-meilisearch-settings',
-                    'dependencies' => [], // Optional script dependencies. Defaults to empty array.
-                    'css-dependencies' => [], // Optional style dependencies. Defaults to empty array.
-                    'css-media' => 'all', // Optional.
-                    'css-only' => false, // Optional. Set to true to only load style assets in production mode.
-                    'in-footer' => true, // Optional. Defaults to false.
-                ]
-            );
+            $vite = new WpVite();
+            $vite->enqueue([
+                'namespace' => 'evo-meilisearch',
+                'entryHandle' => 'evo-meilisearch-settings',
+                'input' => 'resources/js/main.js',
+                'admin' => true,
+                'absolutePath' => WP_MEILISEARCH_ROOT_DIR,
+                'absoluteUrl' => plugins_url('', WP_MEILISEARCH_ROOT_DIR . '/evo-meilisearch.php'),
+                'buildDirectory' => 'dist',
+            ]);
 
             $categories = get_terms([
                 'taxonomy' => 'category'
@@ -77,8 +71,11 @@ class SettingsPage
 
             $categories = array_map(fn ($cat) => $cat->name, $categories);
 
-            wp_localize_script('scw-meilisearch-settings', '$meilisearch', [
-                'restUrl' => rest_url('scw-meilisearch/v1'),
+            // The dev server's scripts are not registered with WordPress, so attach the data to its own handle
+            wp_register_script('evo-meilisearch-settings-data', false);
+            wp_enqueue_script('evo-meilisearch-settings-data');
+            wp_localize_script('evo-meilisearch-settings-data', '$meilisearch', [
+                'restUrl' => rest_url('evo-meilisearch/v1'),
                 'restNonce'  => wp_create_nonce('wp_rest'),
                 'categories' => array_values($categories)
             ]);
@@ -87,34 +84,34 @@ class SettingsPage
 
     public static function registerSettings()
     {
-        register_setting('scw-meilisearch', SCW_MEILISEARCH_OPTION_PREFIX . 'host', [
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'host', [
             'type' => 'string',
             'description' => 'The URL of your Meilisearch server',
             'default' => '',
             'sanitize_callback' => fn ($param) => preg_replace("#^http(s)?://#i", "", $param)
         ]);
 
-        register_setting('scw-meilisearch', SCW_MEILISEARCH_OPTION_PREFIX . 'admin_key', [
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'admin_key', [
             'type' => 'string',
             'description' => 'The Admin API key, used for updating/deleting indexes and documents on your Meilisearch server',
             'default' => '',
             'sanitize_callback' => fn ($param) => trim($param)
         ]);
 
-        register_setting('scw-meilisearch', SCW_MEILISEARCH_OPTION_PREFIX . 'site_key', [
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'site_key', [
             'type' => 'string',
             'description' => 'The Site API Key, used for searching your indexes from the frontend',
             'default' => '',
             'sanitize_callback' => fn ($param) => trim($param)
         ]);
 
-        register_setting('scw-meilisearch', SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types', [
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'indexable_types', [
             'type' => 'array',
             'description' => 'The post types that will be indexed on your Meilisearch server',
             'default' => [],
         ]);
 
-        register_setting('scw-meilisearch', SCW_MEILISEARCH_OPTION_PREFIX . 'index_prefix', [
+        register_setting('evo-meilisearch', WP_MEILISEARCH_OPTION_PREFIX . 'index_prefix', [
             'type' => 'string',
             'description' => 'All indexes will be prefixed with this string and only indexes with this prefix will be available via Wordpress',
             'default' => '',

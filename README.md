@@ -47,3 +47,15 @@
 #### edited_terms
 
 -   Runs after saving taxonomy/category change in the database.
+
+## Releasing
+
+Pushing to `main` runs the checks. If any commit message since the last tag contains `#major`, `#minor` or `#patch`, it also builds the plugin and publishes it as a GitHub release, where sites will [find the update](https://github.com/YahnisElsts/plugin-update-checker#github-integration).
+
+Add a changelog entry for the new version to `readme.txt` first, or the release will stop. The version number itself is filled in automatically, in the release's tag and ZIP but not on `main`.
+
+Sites check for updates without logging in to GitHub, so this repository has to stay public.
+
+## License
+
+This plugin is free software, licensed under the GNU General Public License v3.0 or later (`GPL-3.0-or-later`). See [LICENSE](LICENSE) for the full text.

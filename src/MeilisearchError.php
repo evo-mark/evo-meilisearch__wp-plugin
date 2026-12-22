@@ -1,6 +1,6 @@
 <?php
 
-namespace ScwMeilisearch;
+namespace EvoMark\WpMeilisearch;
 
 class MeilisearchError
 {
@@ -13,5 +13,10 @@ class MeilisearchError
         $this->status = $status;
         $this->payload = $payload;
         $this->responseCode = $responseCode;
+    }
+
+    public function getMessage(): string
+    {
+        return (string) (((array) $this->payload)['message'] ?? 'Unknown error');
     }
 }

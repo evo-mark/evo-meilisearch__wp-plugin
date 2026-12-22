@@ -1,9 +1,11 @@
-import create_config from "@kucrut/vite-for-wp";
+import { defineConfig } from "vite";
+import { wordpress } from "wordpress-vite-plugin";
 import vue from "@vitejs/plugin-vue";
+import tailwindcss from "@tailwindcss/vite";
 import vuetify from "vite-plugin-vuetify";
 import { resolve } from "node:path";
 
-export default create_config("resources/js/main.js", "dist", {
+export default defineConfig({
 	plugins: [
 		vue({
 			template: {
@@ -13,11 +15,19 @@ export default create_config("resources/js/main.js", "dist", {
 				},
 			},
 		}),
-		vuetify({
-			autoImport: true,
-			styles: { configFile: "resources/js/plugins/vuetify-settings.scss" },
+		vuetify({ autoImport: true }),
+		tailwindcss(),
+		wordpress({
+			namespace: "evo-meilisearch",
+			input: "resources/js/main.js",
+			// Build to ./dist and write the hot file to ./hot, matching SettingsPage.php
+			publicDirectory: ".",
+			buildDirectory: "dist",
 		}),
 	],
+	build: {
+		sourcemap: true,
+	},
 	resolve: {
 		alias: {
 			components: resolve("./resources/js/components"),

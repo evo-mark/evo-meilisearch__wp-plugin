@@ -1,9 +1,9 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwWpRestRegistration\BaseRestController;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 

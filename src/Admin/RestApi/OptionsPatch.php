@@ -1,9 +1,9 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwWpRestRegistration\BaseRestController;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
@@ -31,7 +31,7 @@ class OptionsPatch extends BaseRestController
     public function handler(WP_REST_Request $request)
     {
         foreach ($this->validator->validated as $key => $value) {
-            update_option(SCW_MEILISEARCH_OPTION_PREFIX . $key, $value);
+            update_option(WP_MEILISEARCH_OPTION_PREFIX . $key, $value);
         }
 
         wp_send_json_success([

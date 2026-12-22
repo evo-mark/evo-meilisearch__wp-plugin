@@ -1,18 +1,24 @@
 <?php
 
-namespace ScwMeilisearch\Admin\RestApi;
+namespace EvoMark\WpMeilisearch\Admin\RestApi;
 
 use WP_REST_Request;
-use ScwMeilisearch\Meilisearch;
-use ScwMeilisearch\PostResource;
-use Meilisearch\Contracts\IndexesQuery;
-use GuzzleHttp\Client as GuzzleHttpClient;
-use ScwWpRestRegistration\BaseRestController;
+use EvoMark\WpMeilisearch\IndexName;
+use EvoMark\WpMeilisearch\Meilisearch;
+use EvoMark\WpMeilisearch\MeilisearchError;
+use EvoMark\WpMeilisearch\PostResource;
+use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
+use EvoWpRestRegistration\BaseRestController;
 
 defined('ABSPATH') or exit;
 
 class DocumentsPost extends BaseRestController
 {
+    use SendsMeilisearchErrors;
+
+    private const BATCH_SIZE = 100;
+    private const UPLOAD_TIMEOUT = 30.0;
+
     protected $path = 'indexes/(?P<index>\S+)/documents';
     protected $methods = 'POST';
 
@@ -28,51 +34,83 @@ class DocumentsPost extends BaseRestController
     public function handler(WP_REST_Request $request)
     {
         $index = (string) $request['index'];
-        $prefix =  get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'index_prefix');
-        $postType = str_replace($prefix, "", $index);
-        $postType = $postType === 'all' ?
-            get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'indexable_types')
-            : $postType;
+        $type = IndexName::toType($index);
 
+        if ($type === null) {
+            wp_send_json_error(['message' => 'This index does not belong to a post type on this site'], 400);
+        }
 
-        $mei = Meilisearch::getInstance();
-        $mei->delete('indexes/' . $index . '/documents');
-
-        $posts = get_posts(array(
-            'post_type' => $postType,
+        $postTypes = $type === 'all' ? $this->getSelectedTypes() : [$type];
+        $postIds = empty($postTypes) ? [] : get_posts([
+            'post_type' => $postTypes,
             'post_status' => 'publish',
             'numberposts' => -1,
-        ));
+            'fields' => 'ids',
+        ]);
 
-        $payload = PostResource::collection($posts);
-        $mei->post('indexes/' . $index . '/documents?primaryKey=id', $payload);
+        $mei = Meilisearch::getInstance();
+        $existingIds = $this->getExistingIds($index);
+
+        // Upload before removing anything, so that a failure doesn't leave the index empty
+        foreach (array_chunk($postIds, self::BATCH_SIZE) as $batch) {
+            $posts = get_posts([
+                'post_type' => $postTypes,
+                'post_status' => 'publish',
+                'post__in' => $batch,
+                'numberposts' => count($batch),
+            ]);
+            if (empty($posts)) continue;
+
+            $this->orFail($mei->post(
+                'indexes/' . $index . '/documents?primaryKey=id',
+                PostResource::collection($posts),
+                self::UPLOAD_TIMEOUT
+            ));
+        }
+
+        $staleIds = array_values(array_diff($existingIds, $postIds));
+        if (!empty($staleIds)) {
+            $this->orFail($mei->post('indexes/' . $index . '/documents/delete-batch', $staleIds, self::UPLOAD_TIMEOUT));
+        }
 
         wp_send_json_success([
             'status'     => 'success',
-            'payload'    => $payload
+            'indexed'    => count($postIds),
+            'removed'    => count($staleIds)
         ]);
     }
 
-    /* public function makeCollection($posts)
+    private function getSelectedTypes(): array
     {
-        $json = [];
-        foreach ($posts as $post) {
-            $json[] = apply_filters('scw-meilisearch_post-object', [
-                'id' => $post->ID,
-                'slug' => $post->post_name,
-                'title' => $post->post_title,
-                'categories' => wp_get_post_categories($post->ID, ['fields' => 'names']),
-                'tags' => wp_get_post_tags($post->ID, ['fields' => 'names']),
-                'type' => $post->post_type,
-                'excerpt' => $post->post_excerpt,
-                'content' => apply_filters('the_content', get_the_content($post->ID)),
-                'author' => get_the_author_meta('display_name', $post->post_author),
-                'thumbnail' => get_the_post_thumbnail_url($post, 'medium'),
-                'pl' => get_the_permalink($post),
-                'created_at' => $post->post_date_gmt,
-                'updated_at' => $post->post_modified_gmt,
-            ], $post);
-        }
-        return $json;
-    } */
+        $types = (array) (get_option(WP_MEILISEARCH_OPTION_PREFIX . 'indexable_types') ?: []);
+
+        return array_values(array_diff($types, ['all']));
+    }
+
+    /**
+     * Get the IDs of every document currently in the index
+     */
+    private function getExistingIds(string $index): array
+    {
+        $mei = Meilisearch::getInstance();
+        $limit = 1000;
+        $ids = [];
+
+        do {
+            $response = $mei->get('indexes/' . $index . '/documents', [
+                'fields' => 'id',
+                'limit' => $limit,
+                'offset' => count($ids),
+            ]);
+
+            // The index will be created by the first upload
+            if ($response instanceof MeilisearchError && $response->responseCode === 404) return [];
+
+            $this->orFail($response);
+            $page = array_column($response->results, 'id');
+            $ids = array_merge($ids, $page);
+        } while (count($page) === $limit);
+
+        return $ids;
+    }
 }

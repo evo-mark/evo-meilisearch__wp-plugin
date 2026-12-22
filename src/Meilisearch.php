@@ -1,11 +1,11 @@
 <?php
 
-namespace ScwMeilisearch;
+namespace EvoMark\WpMeilisearch;
 
-use GuzzleHttp\Psr7\Message;
 use GuzzleHttp\Client;
-use ScwMeilisearch\Traits\Singleton;
-use GuzzleHttp\Exception\ClientException;
+use EvoMark\WpMeilisearch\Traits\Singleton;
+use GuzzleHttp\Exception\BadResponseException;
+use GuzzleHttp\Exception\GuzzleException;
 
 class Meilisearch
 {
@@ -24,24 +24,33 @@ class Meilisearch
         ]);
     }
 
+    public function isConfigured(): bool
+    {
+        return !empty($this->client);
+    }
+
+    /**
+     * @return mixed The decoded response, or a MeilisearchError if the request failed for any reason
+     */
     private function request($method, $path, $data = [])
     {
+        if (!$this->isConfigured()) {
+            return new MeilisearchError('failed', ['message' => 'Please set your Meilisearch URL'], 400);
+        }
+
         $data['headers'] = $this->getHeaders();
 
         try {
             $response = $this->client->request($method, $path, $data);
-            $body = $response->getBody();
-            return json_decode($body->getContents());
-        } catch (ClientException $e) {
+            return json_decode((string) $response->getBody());
+        } catch (BadResponseException $e) {
             $response = $e->getResponse();
             $status = $response->getStatusCode();
-            $message = Message::parseMessage(Message::toString($response));
-            $json = json_decode($message['body']);
-            if ($status < 500) {
-                return new MeilisearchError('failed', $json, $status);
-            } else {
-                return new MeilisearchError('failed', ['message' => 'Server error'], $status);
-            }
+            $json = $status < 500 ? json_decode((string) $response->getBody()) : null;
+
+            return new MeilisearchError('failed', $json ?? ['message' => 'Meilisearch server error (' . $status . ')'], $status);
+        } catch (GuzzleException $e) {
+            return new MeilisearchError('failed', ['message' => 'Unable to connect to your Meilisearch server'], 503);
         }
     }
 
@@ -52,10 +61,11 @@ class Meilisearch
         ]);
     }
 
-    public function post($path, array $json = [])
+    public function post($path, array $json = [], float $timeout = 3.0)
     {
         return $this->request("POST", $path, [
-            'json' => $json
+            'json' => $json,
+            'timeout' => $timeout
         ]);
     }
 
@@ -82,12 +92,12 @@ class Meilisearch
 
     private function getClientUrl()
     {
-        $host = get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'host');
+        $host = get_option(WP_MEILISEARCH_OPTION_PREFIX . 'host');
         return !empty($host) ? "https://" . $host : null;
     }
 
     private function getAdminKey()
     {
-        return get_option(SCW_MEILISEARCH_OPTION_PREFIX . 'admin_key');
+        return get_option(WP_MEILISEARCH_OPTION_PREFIX . 'admin_key');
     }
 }
