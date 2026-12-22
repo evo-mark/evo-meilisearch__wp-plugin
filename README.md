@@ -12,7 +12,7 @@
 
 Keeps your WordPress posts, pages and other public post types indexed on a [Meilisearch](https://www.meilisearch.com) server, and lets you manage the indexes from the WordPress admin.
 
-The plugin doesn't add a search box or replace WordPress's own search. Your theme needs to query Meilisearch itself.
+The plugin doesn't add a search box or replace WordPress's own search. Your theme can show results using the [`meilisearch()` function](#searching).
 
 ## Requirements
 
@@ -66,6 +66,57 @@ Go to **Settings → Searching**. Changes on this page are saved automatically.
 After that, posts are updated in Meilisearch whenever they change. Click **Sync All** again after changing the custom fields, taxonomies or noindex setting.
 
 Syncs run in the background using WP-Cron. If it's disabled on your site, make sure a system cron job runs it instead.
+
+## Searching
+
+### From PHP
+
+`meilisearch()` searches your indexes using the Site API Key:
+
+```php
+if (function_exists('meilisearch')) {
+    $results = meilisearch('running shoes', [
+        'type' => 'post',
+        'page' => 1,
+        'limit' => 10,
+    ]);
+
+    if (is_wp_error($results)) {
+        echo '<p>Search is unavailable at the moment.</p>';
+    } else {
+        foreach ($results->hits as $hit) {
+            printf('<a href="%s">%s</a>', esc_url($hit->pl), esc_html($hit->title));
+        }
+    }
+}
+```
+
+| Argument | Default                                                                     |                                                    |
+| -------- | --------------------------------------------------------------------------- | -------------------------------------------------- |
+| `type`   | `all` if it's selected in the settings, or the only post type that's selected | The post type to search, or `all` for all of them  |
+| `page`   | `1`                                                                         | The page of results to get                         |
+| `limit`  | `10`                                                                        | The number of results per page                     |
+
+Any other arguments are sent to Meilisearch as [search parameters](https://www.meilisearch.com/docs/reference/api/search), such as `'filter' => 'categories = "Shoes"'` or `'sort' => ['fields._price:asc']`. Fields must be made filterable or sortable in the index's settings first. Don't put visitors' input straight into `filter`.
+
+The result is Meilisearch's response, including `hits`, `totalHits` and `totalPages`, or a `WP_Error` if the search failed.
+
+### From JavaScript
+
+For results that appear as you type, search from the browser instead. `meilisearch_config()` returns the `url`, `key` and `indexes` (index names by post type) that you'll need, or `null` if the plugin isn't set up:
+
+```php
+wp_add_inline_script('my-theme-search', 'const searchConfig = ' . wp_json_encode(meilisearch_config()) . ';', 'before');
+```
+
+```js
+const response = await fetch(`${searchConfig.url}/indexes/${searchConfig.indexes.post}/search`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${searchConfig.key}` },
+    body: JSON.stringify({ q: "running shoes" }),
+});
+const { hits } = await response.json();
+```
 
 ## WP-CLI
 

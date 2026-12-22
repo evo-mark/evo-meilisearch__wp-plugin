@@ -14,15 +14,23 @@ class Meilisearch
 
     public $client;
 
-    private function __construct()
+    private function __construct(private string $keyOption = 'admin_key')
     {
-        $baseUrl = $this->getClientUrl();
+        $baseUrl = self::getClientUrl();
         if (empty($baseUrl)) return;
 
         $this->client = new Client([
             'base_uri' => $baseUrl,
             'timeout' => 3.0
         ]);
+    }
+
+    /**
+     * Get a client that uses the Site API Key, so that it can't change anything
+     */
+    public static function forSearch(): self
+    {
+        return new self('site_key');
     }
 
     public function isConfigured(): bool
@@ -149,18 +157,18 @@ class Meilisearch
         return [
             'Accept' => 'application/json',
             'Content-Type' => 'application/json',
-            'Authorization' => 'Bearer ' . $this->getAdminKey()
+            'Authorization' => 'Bearer ' . $this->getKey()
         ];
     }
 
-    private function getClientUrl()
+    public static function getClientUrl(): ?string
     {
         $host = get_option(WP_MEILISEARCH_OPTION_PREFIX . 'host');
         return !empty($host) ? "https://" . $host : null;
     }
 
-    private function getAdminKey()
+    private function getKey()
     {
-        return get_option(WP_MEILISEARCH_OPTION_PREFIX . 'admin_key');
+        return get_option(WP_MEILISEARCH_OPTION_PREFIX . $this->keyOption);
     }
 }

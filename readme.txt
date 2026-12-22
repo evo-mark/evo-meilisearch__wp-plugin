@@ -13,6 +13,11 @@ Keeps your posts, pages and other public post types indexed on a Meilisearch ser
 
 == Changelog ==
 
+= 1.3.0 =
+
+* Added the `meilisearch()` function, for searching your indexes from a theme or another plugin
+* Added the `meilisearch_config()` function, for searching from the browser
+
 = 1.2.0 =
 
 * Changes that can't be sent to Meilisearch are now tried again every 5 minutes, and an admin notice is shown until they succeed
