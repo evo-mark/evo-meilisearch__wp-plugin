@@ -10,7 +10,7 @@ use EvoWpRestRegistration\RestApi;
  * Plugin Name:       WP Meilisearch
  * Plugin URI:        https://evomark.co.uk
  * Description:       Wordpress Meilisearch integration
- * Version:           1.0.0
+ * Version:           1.1.0
  * Author:            evoMark
  * Author URI:        https://evomark.co.uk
  * License:           GPL v3 or later
