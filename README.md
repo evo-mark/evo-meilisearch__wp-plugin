@@ -1,3 +1,81 @@
+<p align="center">
+    <a href="https://evomark.co.uk" target="_blank" alt="Link to evoMark's website">
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="https://evomark.co.uk/wp-content/uploads/static/evomark-logo--dark.svg">
+          <source media="(prefers-color-scheme: light)" srcset="https://evomark.co.uk/wp-content/uploads/static/evomark-logo--light.svg">
+          <img alt="evoMark company logo" src="https://evomark.co.uk/wp-content/uploads/static/evomark-logo--light.svg" width="500">
+        </picture>
+    </a>
+</p>
+
+# WP Meilisearch
+
+Keeps your WordPress posts, pages and other public post types indexed on a [Meilisearch](https://www.meilisearch.com) server, and lets you manage the indexes from the WordPress admin.
+
+The plugin doesn't add a search box or replace WordPress's own search. Your theme needs to query Meilisearch itself.
+
+## Requirements
+
+-   WordPress 6.0 or later
+-   PHP 8.2 or later
+-   A Meilisearch server that's available over HTTPS, and its master key
+
+## Installation
+
+### From the WordPress admin
+
+1. Download [evo-meilisearch.zip](https://github.com/evo-mark/evo-meilisearch__wp-plugin/releases/latest/download/evo-meilisearch.zip) from the latest release. Don't use GitHub's "Source code" downloads, as they don't include the plugin's dependencies.
+2. Go to **Plugins → Add New → Upload Plugin**, choose the ZIP and click **Install Now**.
+3. Click **Activate Plugin**.
+
+New versions then appear on the Plugins page like any other update.
+
+### With WP-CLI
+
+```sh
+wp plugin install https://github.com/evo-mark/evo-meilisearch__wp-plugin/releases/latest/download/evo-meilisearch.zip --activate
+```
+
+### From source
+
+For working on the plugin. You'll need Composer, and pnpm if you're changing the settings page. From your site's root folder:
+
+```sh
+cd wp-content/plugins
+git clone https://github.com/evo-mark/evo-meilisearch__wp-plugin.git evo-meilisearch
+cd evo-meilisearch
+composer install
+wp plugin activate evo-meilisearch
+```
+
+The built assets in `dist` are included. To rebuild them after changing anything in `resources`, run `pnpm install` and then `pnpm run prod`.
+
+## Setup
+
+Go to **Settings → Searching**. Changes on this page are saved automatically.
+
+1. Enter your **Meilisearch URL** at the top, without `https://`, e.g. `search.example.com`.
+2. Enter your **Master Key** and click **View API Keys**. The master key isn't saved.
+3. Copy the default admin key into **Admin API Key**, and the default search key into **Site API Key**. The Site API Key is for your site's frontend, so it must only allow searching.
+4. Click **Test Connection**.
+5. If other sites use the same Meilisearch server, enter an **Index Prefix** that's unique to this site, e.g. `example_`.
+6. Select the **Post Types to Index**. "All" adds a combined index of the other types you've selected.
+7. Optionally, choose any **Custom Fields** and **Taxonomies** to include. Their values may be visible to anyone who can search, so don't add private ones.
+8. Click **Rebuild Indexes** to create the indexes, then **Sync All** to send your existing posts.
+
+After that, posts are updated in Meilisearch whenever they change. Click **Sync All** again after changing the custom fields, taxonomies or noindex setting.
+
+Syncs run in the background using WP-Cron. If it's disabled on your site, make sure a system cron job runs it instead.
+
+## WP-CLI
+
+| Command                               | What it does                                                    |
+| ------------------------------------- | --------------------------------------------------------------- |
+| `wp meilisearch sync`                 | Syncs every selected post type                                  |
+| `wp meilisearch sync post page`       | Syncs only the post types you name                              |
+| `wp meilisearch status`               | Shows the connection and the state of each index                |
+| `wp meilisearch retry`                | Sends changes that failed earlier again                         |
+
 ## Hooks
 
 ### Posts
