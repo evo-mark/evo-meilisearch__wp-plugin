@@ -28,6 +28,7 @@ class IndexSettingsPatch extends BaseRestController
     public function handler(WP_REST_Request $request)
     {
         $validated = $this->validated();
+        $index = $this->allowedIndex($validated['index']);
 
         // Empty JSON objects are decoded as empty arrays, which Meilisearch rejects for these settings
         foreach (['synonyms', 'embedders'] as $key) {
@@ -37,10 +38,11 @@ class IndexSettingsPatch extends BaseRestController
         }
 
         $mei = Meilisearch::getInstance();
-        $response = $this->orFail($mei->patch('/indexes/' . $validated['index'] . '/settings', $validated['settings']));
+        $response = $this->orFail($mei->patch('/indexes/' . $index . '/settings', $validated['settings']));
 
         wp_send_json_success([
             'status'     => 'success',
+            'completed'  => $this->orFail($mei->waitForTasks([$response])),
             'message'    => $response
         ]);
     }

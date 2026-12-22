@@ -28,7 +28,9 @@ class PostResource
             'excerpt' => $post->post_excerpt,
             'content' => wp_strip_all_tags(apply_filters('the_content', get_the_content(null, false, $post->ID)), true),
             'author' => get_the_author_meta('display_name', $post->post_author),
-            'thumbnail' => get_the_post_thumbnail_url($post, 'medium'),
+            'thumbnail' => $post->post_type === 'attachment'
+                ? wp_get_attachment_image_url($post->ID, 'medium')
+                : get_the_post_thumbnail_url($post, 'medium'),
             'pl' => get_the_permalink($post),
             'created_at' => $post->post_date_gmt,
             'updated_at' => $post->post_modified_gmt,

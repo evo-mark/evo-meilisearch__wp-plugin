@@ -101,7 +101,7 @@
 								:disabled="isWordpressIndex(item.uid) === false"
 								@click="confirmSyncIndex(item)"
 							/>
-							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="deleteIndex(item)" />
+							<v-btn :icon="mdiDelete" size="x-small" color="error" @click="confirmDeleteIndex(item)" />
 						</template>
 						<template #no-data>
 							<td :colspan="indexHeaders.length" class="text-center py-8 opacity-60">
@@ -126,6 +126,22 @@
 					<div class="flex w-full justify-between">
 						<v-btn @click="showConfirmSync = false">Cancel</v-btn>
 						<v-btn color="primary" @click="syncIndex">Confirm</v-btn>
+					</div>
+				</template>
+			</v-card>
+		</v-dialog>
+		<v-dialog v-model="showConfirmDelete" width="500px">
+			<v-card :title="`Delete ${deletingItem.uid}?`">
+				<template #text>
+					<p>
+						This index, its settings and all of its documents will be permanently deleted from your
+						Meilisearch server. Your posts/pages will not be affected.
+					</p>
+				</template>
+				<template #actions>
+					<div class="flex w-full justify-between">
+						<v-btn @click="showConfirmDelete = false">Cancel</v-btn>
+						<v-btn color="error" :loading="isDeleting" @click="deleteIndex">Delete Index</v-btn>
 					</div>
 				</template>
 			</v-card>
@@ -195,6 +211,12 @@ let categories = ref(window.$meilisearch.categories);
 
 const showError = (err, fallback) => {
 	app.addMessage("error", err.response?.data?.data?.message || fallback);
+};
+
+// Meilisearch may still be working on a change when the server stops waiting for it
+const showResult = (res, message) => {
+	if (res.data.data.completed) app.addMessage("success", message);
+	else app.addMessage("info", "Your changes were sent, but Meilisearch hasn't confirmed that they're finished yet");
 };
 
 const formattedTypes = computed(() => {
@@ -275,7 +297,8 @@ const resetIndexOptions = () => {
 
 const rebuildIndexes = () => {
 	api.put("indexes", null, { timeout: 0 })
-		.then(() => {
+		.then((res) => {
+			showResult(res, "Indexes were successfully rebuilt");
 			emit("cleanProps");
 			return fetchIndexes();
 		})
@@ -301,7 +324,7 @@ const confirmSyncIndex = (item) => {
 const syncIndex = () => {
 	// Large sites can take a while to sync, so don't time out
 	api.post("indexes/" + syncingItem.value.uid + "/documents", null, { timeout: 0 })
-		.then(() => app.addMessage("success", `${syncingItem.value.uid} was successfully synced`))
+		.then((res) => showResult(res, `${syncingItem.value.uid} was successfully synced`))
 		.catch((err) => showError(err, "Unable to sync index"))
 		.finally(() => {
 			showConfirmSync.value = false;
@@ -350,23 +373,40 @@ const showIndexSettings = (item) => {
 };
 
 const updateIndexSettings = () => {
-	api.patch("index/settings", {
-		index: selectedIndex.value.uid,
+	const uid = selectedIndex.value.uid;
+	const data = {
+		index: uid,
 		// Only send what this dialog edits, so other settings are left alone
 		settings: { filterableAttributes: selectedIndexSettings.value.filterableAttributes },
-	})
-		.then(() => {
-			app.addMessage("success", `Settings for ${selectedIndex.value.uid} were successfully updated`);
-		})
+	};
+	api.patch("index/settings", data, { timeout: 0 })
+		.then((res) => showResult(res, `Settings for ${uid} were successfully updated`))
 		.catch((err) => showError(err, "Unable to update index settings"));
 };
 
 /* *********************************************
  * Delete Index
  * ******************************************* */
-const deleteIndex = (item) => {
-	api.delete("indexes/" + item.uid)
-		.then(() => fetchIndexes())
-		.catch((err) => showError(err, "Unable to delete index"));
+let deletingItem = ref({});
+let showConfirmDelete = ref(false);
+let isDeleting = ref(false);
+const confirmDeleteIndex = (item) => {
+	deletingItem.value = item;
+	showConfirmDelete.value = true;
+};
+
+const deleteIndex = () => {
+	const uid = deletingItem.value.uid;
+	isDeleting.value = true;
+	api.delete("indexes/" + uid, { timeout: 0 })
+		.then((res) => {
+			showResult(res, `${uid} was successfully deleted`);
+			return fetchIndexes();
+		})
+		.catch((err) => showError(err, "Unable to delete index"))
+		.finally(() => {
+			isDeleting.value = false;
+			showConfirmDelete.value = false;
+		});
 };
 </script>

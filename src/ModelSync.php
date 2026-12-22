@@ -28,12 +28,20 @@ class ModelSync
 
         self::$indexAll = in_array('all', $indexable, true);
         add_action('save_post', [__CLASS__, 'save']);
+        add_action('add_attachment', [__CLASS__, 'save']);
+        add_action('edit_attachment', [__CLASS__, 'save']);
         add_action('untrash_post', [__CLASS__, 'save']);
         add_action('publish_future_post', [__CLASS__, 'save']);
         add_action('added_term_relationship', [__CLASS__, 'changedTerms'], 10, 3);
         add_action('deleted_term_relationships', [__CLASS__, 'changedTerms'], 10, 3);
         add_action('transition_post_status', [__CLASS__, 'changedStatus'], 10, 3);
+        add_action('post_updated', [__CLASS__, 'changedPassword'], 10, 3);
+        add_action('wp_media_attach_action', [__CLASS__, 'changedParent'], 10, 2);
         add_action('before_delete_post', [__CLASS__, 'deleted']);
+        add_action('delete_attachment', [__CLASS__, 'deleted']);
+
+        add_action(RetryQueue::HOOK, [__CLASS__, 'retry']);
+        add_action('admin_notices', [RetryQueue::class, 'notice']);
 
         // Terms are often saved after the post, so wait until everything has been written before indexing
         add_action('shutdown', [__CLASS__, 'flush']);
@@ -60,15 +68,63 @@ class ModelSync
      */
     public static function changedStatus($newStatus, $oldStatus, $post)
     {
-        if ($oldStatus === 'publish' && $newStatus !== 'publish') {
+        if ($oldStatus === $newStatus) return;
+
+        // Attachments have the "inherit" status instead of "publish"
+        if (in_array($oldStatus, ['publish', 'inherit'], true)) {
             self::$removals[$post->ID] = $post->post_type;
         }
+
+        if ($oldStatus === 'publish' || $newStatus === 'publish') self::queueAttachments($post->ID);
+    }
+
+    public static function changedPassword($postId, $after, $before)
+    {
+        if ($after->post_password !== $before->post_password) self::queueAttachments($postId);
+    }
+
+    /**
+     * Runs when an attachment is attached to, or detached from, a post in the media library
+     */
+    public static function changedParent($action, $attachmentId)
+    {
+        self::$updates[$attachmentId] = true;
     }
 
     public static function deleted($postId)
     {
         $post = get_post($postId);
-        if ($post) self::$removals[$post->ID] = $post->post_type;
+        if (!$post) return;
+
+        self::$removals[$post->ID] = $post->post_type;
+        self::queueAttachments($post->ID);
+    }
+
+    /**
+     * Send the changes that failed earlier again
+     */
+    public static function retry()
+    {
+        foreach (RetryQueue::all() as $postId => $postType) {
+            // The post may have changed since, so flush() will only remove it if it's no longer public
+            self::$updates[$postId] = true;
+            self::$removals[$postId] = $postType;
+        }
+    }
+
+    /**
+     * Whether a post can be viewed by anybody, so is safe to be searchable
+     */
+    public static function isPublic(\WP_Post $post): bool
+    {
+        if ($post->post_password !== '') return false;
+        if ($post->post_type !== 'attachment') return $post->post_status === 'publish';
+        if ($post->post_status !== 'inherit') return false;
+
+        // Attachments are only as visible as the post they were uploaded to
+        $parent = $post->post_parent ? get_post($post->post_parent) : null;
+
+        return !$parent || self::isPublic($parent);
     }
 
     /**
@@ -79,40 +135,93 @@ class ModelSync
         $updates = array_keys(self::$updates);
         $removals = self::$removals;
         self::$updates = self::$removals = [];
+        if (empty($updates) && empty($removals)) return;
 
         $indexable = self::getIndexableTypes();
         $mei = Meilisearch::getInstance();
+        $handled = array_fill_keys($updates, true) + $removals;
+        $failed = [];
+        $error = '';
+        $isOffline = false;
 
-        try {
-            $postsByIndex = [];
-            foreach ($updates as $postId) {
-                $post = get_post($postId);
-                if (!$post || $post->post_status !== 'publish') continue;
+        // Returns whether the request worked. Once the server can't be reached, the rest fail without waiting for it
+        $send = function (callable $request) use (&$error, &$isOffline): bool {
+            if ($isOffline) return false;
 
+            $response = $request();
+            if (!$response instanceof MeilisearchError) return true;
+
+            $error = $response->getMessage();
+            $isOffline = $response->responseCode >= 500;
+            error_log('WP Meilisearch: ' . $error);
+
+            return false;
+        };
+
+        $idsByType = [];
+        foreach ($updates as $postId) {
+            $post = get_post($postId);
+            if (!$post || !in_array($post->post_type, $indexable, true)) continue;
+
+            if (self::isPublic($post)) {
                 // Published again since it was queued for removal
                 unset($removals[$postId]);
-
-                if (!in_array($post->post_type, $indexable, true)) continue;
-                foreach (self::getIndexes($post->post_type) as $index) {
-                    $postsByIndex[$index][] = $post;
-                }
+                $idsByType[$post->post_type][] = $postId;
+            } elseif (in_array($post->post_status, ['publish', 'inherit'], true)) {
+                // Now has a password, or its parent is no longer public
+                $removals[$postId] = $post->post_type;
             }
-
-            foreach ($postsByIndex as $index => $posts) {
-                foreach (array_chunk($posts, self::BATCH_SIZE) as $batch) {
-                    self::logFailure($mei->post('indexes/' . $index . '/documents?primaryKey=id', PostResource::collection($batch)));
-                }
-            }
-
-            foreach ($removals as $postId => $postType) {
-                if (!in_array($postType, $indexable, true)) continue;
-                foreach (self::getIndexes($postType) as $index) {
-                    self::logFailure($mei->delete('indexes/' . $index . '/documents/' . $postId));
-                }
-            }
-        } catch (\Throwable $e) {
-            error_log('WP Meilisearch: ' . $e->getMessage());
         }
+
+        foreach ($idsByType as $postType => $postIds) {
+            foreach (array_chunk($postIds, self::BATCH_SIZE) as $batch) {
+                $documents = [];
+                foreach ($batch as $postId) {
+                    try {
+                        $documents[$postId] = PostResource::single(get_post($postId));
+                    } catch (\Throwable $e) {
+                        $error = $e->getMessage();
+                        $failed[$postId] = $postType;
+                        error_log('WP Meilisearch: ' . $error);
+                    }
+                }
+                if (empty($documents)) continue;
+
+                foreach (self::getIndexes($postType) as $index) {
+                    $sent = $send(fn () => $mei->post('indexes/' . $index . '/documents?primaryKey=id', array_values($documents)));
+                    if (!$sent) $failed += array_fill_keys(array_keys($documents), $postType);
+                }
+            }
+        }
+
+        foreach ($removals as $postId => $postType) {
+            if (!in_array($postType, $indexable, true)) continue;
+            foreach (self::getIndexes($postType) as $index) {
+                $sent = $send(fn () => $mei->delete('indexes/' . $index . '/documents/' . $postId));
+                if (!$sent) $failed[$postId] = $postType;
+            }
+        }
+
+        $recovered = array_diff_key(array_intersect_key(RetryQueue::all(), $handled), $failed);
+        RetryQueue::remove(array_keys($recovered));
+        if (!empty($failed)) RetryQueue::add($failed, $error);
+    }
+
+    /**
+     * Attachments are only as visible as their parent, so need checking when it changes
+     */
+    private static function queueAttachments($parentId): void
+    {
+        if (!in_array('attachment', self::getIndexableTypes(), true)) return;
+
+        $attachmentIds = get_posts([
+            'post_type' => 'attachment',
+            'post_status' => 'inherit',
+            'post_parent' => $parentId,
+            'numberposts' => -1,
+            'fields' => 'ids',
+        ]);
+        foreach ($attachmentIds as $id) self::$updates[$id] = true;
     }
 
     private static function getIndexableTypes(): array
@@ -126,12 +235,5 @@ class ModelSync
         if (self::$indexAll === true) $indexes[] = IndexName::fromType('all');
 
         return $indexes;
-    }
-
-    private static function logFailure($response): void
-    {
-        if ($response instanceof MeilisearchError) {
-            error_log('WP Meilisearch: ' . $response->getMessage());
-        }
     }
 }

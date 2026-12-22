@@ -27,7 +27,7 @@ class DocumentsGet extends BaseRestController
 
     public function handler(WP_REST_Request $request)
     {
-        $index = (string) $request['index'];
+        $index = $this->allowedIndex($request['index']);
         $limit =  $request->get_param('limit');
         $offset =  $request->get_param('offset');
 

@@ -13,6 +13,15 @@ Keeps your posts, pages and other public post types indexed on a Meilisearch ser
 
 == Changelog ==
 
+= 1.2.0 =
+
+* Changes that can't be sent to Meilisearch are now tried again every 5 minutes, and an admin notice is shown until they succeed
+* Password-protected posts are no longer indexed. Sync your indexes after updating to remove any that already are
+* Media can now be indexed, unless it was uploaded to a post that isn't public
+* Syncing, rebuilding, deleting and changing settings now wait for Meilisearch to confirm that it worked
+* Deleting an index now asks for confirmation
+* Indexes that don't match the index prefix can no longer be viewed, changed or deleted
+
 = 1.1.0 =
 
 * Renamed from SCW Meilisearch to WP Meilisearch. Deactivate and delete the old plugin before activating this one, your settings will be kept

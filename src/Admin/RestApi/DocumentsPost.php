@@ -6,6 +6,7 @@ use WP_REST_Request;
 use EvoMark\WpMeilisearch\IndexName;
 use EvoMark\WpMeilisearch\Meilisearch;
 use EvoMark\WpMeilisearch\MeilisearchError;
+use EvoMark\WpMeilisearch\ModelSync;
 use EvoMark\WpMeilisearch\PostResource;
 use EvoMark\WpMeilisearch\Traits\SendsMeilisearchErrors;
 use EvoWpRestRegistration\BaseRestController;
@@ -33,7 +34,7 @@ class DocumentsPost extends BaseRestController
 
     public function handler(WP_REST_Request $request)
     {
-        $index = (string) $request['index'];
+        $index = $this->allowedIndex($request['index']);
         $type = IndexName::toType($index);
 
         if ($type === null) {
@@ -43,39 +44,45 @@ class DocumentsPost extends BaseRestController
         $postTypes = $type === 'all' ? $this->getSelectedTypes() : [$type];
         $postIds = empty($postTypes) ? [] : get_posts([
             'post_type' => $postTypes,
-            'post_status' => 'publish',
+            'post_status' => ['publish', 'inherit'],
+            'has_password' => false,
             'numberposts' => -1,
             'fields' => 'ids',
         ]);
 
         $mei = Meilisearch::getInstance();
         $existingIds = $this->getExistingIds($index);
+        $indexedIds = [];
+        $responses = [];
 
         // Upload before removing anything, so that a failure doesn't leave the index empty
         foreach (array_chunk($postIds, self::BATCH_SIZE) as $batch) {
             $posts = get_posts([
                 'post_type' => $postTypes,
-                'post_status' => 'publish',
+                'post_status' => ['publish', 'inherit'],
                 'post__in' => $batch,
                 'numberposts' => count($batch),
             ]);
+            $posts = array_values(array_filter($posts, [ModelSync::class, 'isPublic']));
             if (empty($posts)) continue;
 
-            $this->orFail($mei->post(
+            $responses[] = $this->orFail($mei->post(
                 'indexes/' . $index . '/documents?primaryKey=id',
                 PostResource::collection($posts),
                 self::UPLOAD_TIMEOUT
             ));
+            array_push($indexedIds, ...array_column($posts, 'ID'));
         }
 
-        $staleIds = array_values(array_diff($existingIds, $postIds));
+        $staleIds = array_values(array_diff($existingIds, $indexedIds));
         if (!empty($staleIds)) {
-            $this->orFail($mei->post('indexes/' . $index . '/documents/delete-batch', $staleIds, self::UPLOAD_TIMEOUT));
+            $responses[] = $this->orFail($mei->post('indexes/' . $index . '/documents/delete-batch', $staleIds, self::UPLOAD_TIMEOUT));
         }
 
         wp_send_json_success([
             'status'     => 'success',
-            'indexed'    => count($postIds),
+            'completed'  => $this->orFail($mei->waitForTasks($responses)),
+            'indexed'    => count($indexedIds),
             'removed'    => count($staleIds)
         ]);
     }

@@ -23,7 +23,7 @@ class IndexSettingsGet extends BaseRestController
 
     public function handler(WP_REST_Request $request)
     {
-        $index = (string) $request['index'];
+        $index = $this->allowedIndex($request['index']);
 
         $mei = Meilisearch::getInstance();
         $settings = $this->orFail($mei->get('/indexes/' . $index . '/settings'));

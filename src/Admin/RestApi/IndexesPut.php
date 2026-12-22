@@ -35,9 +35,10 @@ class IndexesPut extends BaseRestController
         $response = $this->orFail($mei->get('/indexes', ['limit' => 1000]));
         $existing = array_column($response->results, 'uid');
 
+        $responses = [];
         $created = array_values(array_diff($wanted, $existing));
         foreach ($created as $index) {
-            $this->orFail($mei->post('/indexes', [
+            $responses[] = $this->orFail($mei->post('/indexes', [
                 'uid' => $index,
                 'primaryKey' => 'id'
             ]));
@@ -45,11 +46,12 @@ class IndexesPut extends BaseRestController
 
         $deleted = $this->getUnselected($existing, $wanted);
         foreach ($deleted as $index) {
-            $this->orFail($mei->delete('/indexes/' . $index));
+            $responses[] = $this->orFail($mei->delete('/indexes/' . $index));
         }
 
         wp_send_json_success([
             'status'     => 'success',
+            'completed'  => $this->orFail($mei->waitForTasks($responses)),
             'created'    => $created,
             'deleted'    => $deleted
         ]);

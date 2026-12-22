@@ -27,13 +27,14 @@ class IndexesDelete extends BaseRestController
 
     public function handler(WP_REST_Request $request)
     {
-        $index = (string) $request['index'];
+        $index = $this->allowedIndex($request['index']);
 
         $mei = Meilisearch::getInstance();
-        $this->orFail($mei->delete('/indexes/' . $index));
+        $response = $this->orFail($mei->delete('/indexes/' . $index));
 
         wp_send_json_success([
             'status'     => 'success',
+            'completed'  => $this->orFail($mei->waitForTasks([$response])),
         ]);
     }
 }
